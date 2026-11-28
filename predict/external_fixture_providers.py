@@ -286,8 +286,11 @@ def sportsevents_fetch_matches_by_date(competition_code, match_date):
     if day < today - timedelta(days=7) or day > today + timedelta(days=30):
         return []
     if day >= today:
-        window_start = today
-        window_end = min(today + timedelta(days=7), today + timedelta(days=30))
+        # Anchor the cached window to the requested date. Anchoring every
+        # future lookup to today silently returned no fixtures for dates more
+        # than seven days ahead, despite the API supporting a 30-day horizon.
+        window_start = day
+        window_end = min(day + timedelta(days=7), today + timedelta(days=30))
     else:
         window_start = day
         window_end = day + timedelta(days=1)
