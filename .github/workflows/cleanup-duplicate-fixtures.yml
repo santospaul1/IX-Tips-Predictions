@@ -64,8 +64,8 @@ jobs:
             exit 1
           fi
 
-          echo "Verifying backup archive with pg_restore --list."
-          "${COMPOSE[@]}" exec -T db pg_restore --list - < "$TEMP_FILE" >/dev/null
+          echo "Verifying backup archive with pg_restore --list from standard input."
+          "${COMPOSE[@]}" exec -T db pg_restore --list < "$TEMP_FILE" >/dev/null
           mv "$TEMP_FILE" "$BACKUP_FILE"
           chmod 600 "$BACKUP_FILE"
           echo "VERIFIED_BACKUP=$BACKUP_FILE"
