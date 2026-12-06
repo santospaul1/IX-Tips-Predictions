@@ -46,6 +46,39 @@ class Command(BaseCommand):
             f"redundant rows: {duplicate_rows}."
         )
 
+        # A second, read-only audit ignores competition labels. This catches
+        # one real fixture stored under different provider competition names.
+        # These are reported only: cross-competition rows are never auto-merged
+        # because a club can legitimately play different competitions.
+        cross_competition_groups = defaultdict(list)
+        for row in queryset:
+            key = (
+                row.match_date,
+                _normalize_team_lookup_value(row.home_team),
+                _normalize_team_lookup_value(row.away_team),
+            )
+            if key[1] and key[2]:
+                cross_competition_groups[key].append(row)
+
+        cross_competition_duplicates = [
+            (key, rows) for key, rows in cross_competition_groups.items()
+            if len({(row.competition or "").strip().casefold() for row in rows}) > 1
+        ]
+        self.stdout.write(
+            f"Cross-competition candidate groups: {len(cross_competition_duplicates)} "
+            "(read-only; requires review)."
+        )
+        for key, rows in cross_competition_duplicates:
+            self.stdout.write(
+                f"\\nCROSS-COMPETITION | {key[0]} | {rows[0].home_team} vs {rows[0].away_team}"
+            )
+            for row in rows:
+                has_score = row.actual_home_goals is not None and row.actual_away_goals is not None
+                self.stdout.write(
+                    f"  id={row.pk} competition={row.competition!r} "
+                    f"match_id={row.match_id!r} status={row.status} score={has_score}"
+                )
+
         for key, rows in duplicates:
             self.stdout.write(
                 f"\n{key[0]} | {key[1]} | {rows[0].home_team} vs {rows[0].away_team}"
