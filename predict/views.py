@@ -68,6 +68,7 @@ from .utils import (
     canonical_fixture_match_id,
     _normalize_team_lookup_value,
     fetch_odds_for_date,
+    save_predictions,
 )
 
 # -------------------------
@@ -725,9 +726,8 @@ def live_predictions_by_date(request):
         match_date = form.cleaned_data["match_date"].isoformat()
         competition_code = form.cleaned_data["competition"]
 
-        # Use the same configured multi-provider merger as scheduled predictions.
-        # This keeps the selected competition isolated and reconciles provider IDs
-        # before any inference or persistence happens.
+        # Use the configured multi-provider merger and the shared canonical
+        # persistence path used by scheduled fixture ingestion.
         from .fixture_sources import fetch_fixture_matches_by_date
         matches = fetch_fixture_matches_by_date(API_KEY, competition_code, match_date)
         if not matches:
@@ -750,6 +750,7 @@ def live_predictions_by_date(request):
                     away = (match.get("awayTeam") or {}).get("name")
                     if not home or not away:
                         continue
+
                     fixture_key = (
                         normalize_team_lookup_key(home),
                         normalize_team_lookup_key(away),
@@ -759,69 +760,48 @@ def live_predictions_by_date(request):
                     seen_fixtures.add(fixture_key)
 
                     try:
-                        # Reuse the existing prediction even when this provider
-                        # assigns a different external match ID. Never overwrite
-                        # the original pre-match forecast on a manual refresh.
-                        existing = None
-                        for candidate in MatchPrediction.objects.filter(
-                            competition=competition_code,
+                        # save_predictions handles legacy-name reconciliation,
+                        # canonical IDs, immutable completed forecasts and
+                        # concurrent imports consistently across all entry points.
+                        saved_rows = save_predictions(
+                            [match],
+                            model_home,
+                            model_away,
+                            model_context,
                             match_date=match_date,
-                        ).order_by("pk"):
-                            if (
-                                normalize_team_lookup_key(candidate.home_team),
-                                normalize_team_lookup_key(candidate.away_team),
-                            ) == fixture_key:
-                                existing = candidate
-                                break
-                        if existing is not None:
-                            predictions.append(existing)
+                            competition_code=competition_code,
+                        )
+                        if not saved_rows:
+                            continue
+                        prediction = saved_rows[0]
+                        if isinstance(prediction, dict):
                             continue
 
-                        result_label, pred_home, pred_away, rate_h, rate_a, calibrated = predict_match_outcome(
-                            home, away, (model_home, model_away, model_context),
-                        )
-                        logger.info(
-                            "LIVE_PREDICTION_DIAGNOSTIC competition=%s home=%s away=%s "
-                            "model_context=%s home_rate=%.4f away_rate=%.4f score=%s-%s calibrated=%s",
-                            competition_code, home, away,
-                            "competition_features" if isinstance(model_context, dict) else type(model_context).__name__,
-                            rate_h, rate_a, pred_home, pred_away, bool(calibrated),
-                        )
-
-                        result = actual_result_map.get(fixture_key)
                         odds = fetch_odds_for_match(match, competition_code)
-                        canonical_id = canonical_fixture_match_id(
-                            competition_code, match_date, home, away,
-                        )
-                        prediction, created = MatchPrediction.objects.get_or_create(
-                            match_id=str(canonical_id),
-                            defaults={
-                                "match_date": match_date,
-                                "competition": competition_code,
-                                "home_team": home,
-                                "away_team": away,
-                                "predicted_home_goals": pred_home,
-                                "predicted_away_goals": pred_away,
-                                "predicted_home_rate": rate_h,
-                                "predicted_away_rate": rate_a,
-                                "predicted_result": (
-                                    "Home" if pred_home > pred_away
-                                    else "Away" if pred_home < pred_away else "Draw"
-                                ),
-                            },
-                        )
                         if odds:
                             upsert_match_odds(prediction, odds)
-                        if result:
+
+                        result = actual_result_map.get(fixture_key)
+                        if result and (
+                            prediction.actual_home_goals is None
+                            or prediction.actual_away_goals is None
+                        ):
                             prediction.actual_home_goals = result["actual_home_goals"]
                             prediction.actual_away_goals = result["actual_away_goals"]
                             prediction.status = "FINISHED"
                             predicted_result = (
-                                "Home" if pred_home > pred_away
-                                else "Away" if pred_home < pred_away else "Draw"
+                                "Home" if prediction.predicted_home_goals > prediction.predicted_away_goals
+                                else "Away" if prediction.predicted_home_goals < prediction.predicted_away_goals
+                                else "Draw"
                             )
                             prediction.is_accurate = predicted_result == result["actual_result"]
-                            prediction.save()
+                            prediction.save(update_fields=[
+                                "actual_home_goals",
+                                "actual_away_goals",
+                                "status",
+                                "is_accurate",
+                            ])
+
                         predictions.append(prediction)
                     except Exception:
                         logger.exception(
