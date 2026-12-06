@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from .models import MatchPrediction
-from .utils import save_predictions
+from .utils import canonical_fixture_match_id, save_predictions
 
 
 class PredictionSnapshotTests(TestCase):
@@ -55,6 +55,10 @@ class PredictionSnapshotTests(TestCase):
         self.assertEqual(saved[0].pk, original.pk)
         self.assertEqual(MatchPrediction.objects.count(), 1)
         original.refresh_from_db()
+        self.assertEqual(
+            original.match_id,
+            canonical_fixture_match_id("PL", "2026-12-01", "Home FC", "Away FC"),
+        )
         self.assertEqual(original.predicted_home_goals, 3)
         self.assertEqual(original.predicted_away_goals, 1)
         self.assertEqual(original.predicted_home_rate, 2.65)
@@ -64,6 +68,62 @@ class PredictionSnapshotTests(TestCase):
         self.assertEqual(original.odds_home, 1.8)
         self.assertEqual(original.odds_draw, 3.5)
         self.assertEqual(original.odds_away, 4.2)
+
+    @patch("predict.utils.predict_match_outcome", return_value=("Home", 2, 1, 1.7, 0.9, None))
+    def test_provider_name_variants_reuse_legacy_fixture(self, inference):
+        original = self.create_prediction(
+            match_id="legacy-provider-fixture-77",
+            home_team="Home",
+            away_team="Away",
+        )
+
+        saved = save_predictions(
+            [self.fixture],
+            model_home=object(),
+            model_away=object(),
+            le={},
+            match_date="2026-12-01",
+            competition_code="PL",
+        )
+
+        inference.assert_called_once()
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].pk, original.pk)
+        self.assertEqual(MatchPrediction.objects.count(), 1)
+        original.refresh_from_db()
+        self.assertEqual(
+            original.match_id,
+            canonical_fixture_match_id("PL", "2026-12-01", "Home FC", "Away FC"),
+        )
+
+    @patch("predict.utils.predict_match_outcome", return_value=("Away", 1, 2, 0.8, 1.6, None))
+    def test_repeated_provider_import_is_idempotent(self, inference):
+        first = save_predictions(
+            [self.fixture],
+            model_home=object(),
+            model_away=object(),
+            le={},
+            match_date="2026-12-01",
+            competition_code="PL",
+        )
+        second = save_predictions(
+            [self.fixture],
+            model_home=object(),
+            model_away=object(),
+            le={},
+            match_date="2026-12-01",
+            competition_code="PL",
+        )
+
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(second), 1)
+        self.assertEqual(first[0].pk, second[0].pk)
+        self.assertEqual(MatchPrediction.objects.count(), 1)
+        inference.assert_called twice()
+        self.assertEqual(
+            MatchPrediction.objects.get().match_id,
+            canonical_fixture_match_id("PL", "2026-12-01", "Home FC", "Away FC"),
+        )
 
     @patch("predict.utils.predict_match_outcome", return_value=("Away", 0, 2, 0.65, 1.9, None))
     def test_finished_fixture_keeps_its_issued_prediction_and_result(self, inference):
