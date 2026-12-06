@@ -3054,19 +3054,13 @@ def predictions_view(request):
     if selected_code:
         predictions = predictions.filter(competition__in=selected_competition_values)
 
-    # Collapse legacy rows created by different provider match IDs into one
-    # visible fixture. Keep the earliest stored snapshot; do not rewrite history.
+    # Collapse rows by the fixture identity actually presented to users.
+    # Providers may store different aliases for the same club; metadata can
+    # resolve those aliases to identical short display names even when the
+    # raw database team strings differ.
     display_data = []
     seen_fixture_keys = set()
     for prediction in predictions:
-        fixture_key = (
-            prediction.competition,
-            normalize_team_lookup_key(prediction.home_team),
-            normalize_team_lookup_key(prediction.away_team),
-        )
-        if fixture_key in seen_fixture_keys:
-            continue
-        seen_fixture_keys.add(fixture_key)
         meta_home = get_team_metadata(prediction.home_team, prediction.competition)
         meta_away = get_team_metadata(prediction.away_team, prediction.competition)
         home_display_name = normalize_display_team_name(
@@ -3081,6 +3075,15 @@ def predictions_view(request):
             if prediction.competition in competitions
             else NAME_TO_CODE.get(prediction.competition.lower().strip(), "default")
         )
+        fixture_key = (
+            comp_code,
+            normalize_team_lookup_key(home_display_name),
+            normalize_team_lookup_key(away_display_name),
+        )
+        if fixture_key in seen_fixture_keys:
+            continue
+        seen_fixture_keys.add(fixture_key)
+
         competition_name = competitions.get(comp_code, prediction.competition)
         competition_logo_path = resolve_competition_logo(comp_code)
 
