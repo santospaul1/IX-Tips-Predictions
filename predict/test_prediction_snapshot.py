@@ -119,7 +119,7 @@ class PredictionSnapshotTests(TestCase):
         self.assertEqual(len(second), 1)
         self.assertEqual(first[0].pk, second[0].pk)
         self.assertEqual(MatchPrediction.objects.count(), 1)
-        inference.assert_called twice()
+        self.assertEqual(inference.call_count, 2)
         self.assertEqual(
             MatchPrediction.objects.get().match_id,
             canonical_fixture_match_id("PL", "2026-12-01", "Home FC", "Away FC"),
