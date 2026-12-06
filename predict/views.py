@@ -3075,8 +3075,12 @@ def predictions_view(request):
             if prediction.competition in competitions
             else NAME_TO_CODE.get(prediction.competition.lower().strip(), "default")
         )
+        # The same real-world fixture can be imported under different
+        # competition labels by separate providers. Competition is therefore
+        # deliberately excluded from the display identity on a single selected
+        # match date; otherwise alias-resolved duplicates survive this pass.
         fixture_key = (
-            comp_code,
+            prediction.match_date,
             normalize_team_lookup_key(home_display_name),
             normalize_team_lookup_key(away_display_name),
         )
