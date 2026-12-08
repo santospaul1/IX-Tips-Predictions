@@ -1003,6 +1003,10 @@ def top_picks_view(request):
 
     enriched_picks = []
     top_pick_model_bundles = {}
+    # TopPick's database uniqueness constraint uses raw provider team names.
+    # Collapse aliases at the display layer so one real fixture appears once
+    # per date, even when providers label the competition differently.
+    seen_display_fixture_keys = set()
     for pick in picks:
         raw_home_team = pick.get("home_team")
         raw_away_team = pick.get("away_team")
@@ -1027,6 +1031,15 @@ def top_picks_view(request):
             fallback=raw_away_team,
             max_length=24,
         )
+        display_fixture_key = (
+            pick.get("match_date"),
+            normalize_team_lookup_key(home_name),
+            normalize_team_lookup_key(away_name),
+        )
+        if display_fixture_key in seen_display_fixture_keys:
+            continue
+        seen_display_fixture_keys.add(display_fixture_key)
+
         odds_value = pick.get("odds")
         if odds_value is None and matched_prediction:
             prediction = matched_prediction
