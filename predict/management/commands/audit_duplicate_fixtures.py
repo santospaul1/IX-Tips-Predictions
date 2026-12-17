@@ -3,8 +3,12 @@ from collections import defaultdict
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from predict.models import MatchOdds, MatchPrediction
-from predict.utils import _normalize_team_lookup_value, canonical_fixture_match_id
+from predict.models import MatchOdds, MatchPrediction, TopPick
+from predict.utils import (
+    _normalize_team_lookup_value,
+    canonical_fixture_match_id,
+    fixture_identity_key,
+)
 
 
 class Command(BaseCommand):
@@ -21,6 +25,14 @@ class Command(BaseCommand):
         parser.add_argument(
             "--competition", type=str, default=None,
             help="Limit the audit to one competition code.",
+        )
+        parser.add_argument(
+            "--include-cross-competition", action="store_true",
+            help=(
+                "Also merge one real fixture stored by different providers under "
+                "different competition labels or team aliases (same date, same "
+                "teams), and remove the duplicate Top Picks they produced."
+            ),
         )
 
     def handle(self, *args, **options):
@@ -50,12 +62,11 @@ class Command(BaseCommand):
         # one real fixture stored under different provider competition names.
         # These are reported only: cross-competition rows are never auto-merged
         # because a club can legitimately play different competitions.
+        # Same identity the app uses when saving and displaying fixtures.
         cross_competition_groups = defaultdict(list)
         for row in queryset:
-            key = (
-                row.match_date,
-                _normalize_team_lookup_value(row.home_team),
-                _normalize_team_lookup_value(row.away_team),
+            key = fixture_identity_key(
+                row.match_date, row.home_team, row.away_team, row.competition,
             )
             if key[1] and key[2]:
                 cross_competition_groups[key].append(row)
@@ -64,9 +75,11 @@ class Command(BaseCommand):
             (key, rows) for key, rows in cross_competition_groups.items()
             if len({(row.competition or "").strip().casefold() for row in rows}) > 1
         ]
+        include_cross = options.get("include_cross_competition")
         self.stdout.write(
             f"Cross-competition candidate groups: {len(cross_competition_duplicates)} "
-            "(read-only; requires review)."
+            + ("(will be merged with --apply)." if include_cross
+               else "(read-only; pass --include-cross-competition to merge).")
         )
         for key, rows in cross_competition_duplicates:
             self.stdout.write(
@@ -90,6 +103,24 @@ class Command(BaseCommand):
                     f"  id={row.pk} match_id={row.match_id!r} status={row.status} "
                     f"score={has_score} odds={has_odds}"
                 )
+
+        if include_cross:
+            # Identity groups cover same-label and cross-provider duplicates.
+            duplicates = [
+                (key, rows) for key, rows in cross_competition_groups.items()
+                if len(rows) > 1
+            ]
+            self.stdout.write(
+                f"Groups to merge across providers: {len(duplicates)}; "
+                f"redundant rows: {sum(len(rows) - 1 for _, rows in duplicates)}."
+            )
+
+        top_pick_duplicates = self._top_pick_duplicates() if include_cross else []
+        if include_cross:
+            self.stdout.write(
+                f"Duplicate Top Pick groups: {len(top_pick_duplicates)}; redundant picks: "
+                f"{sum(len(picks) - 1 for picks in top_pick_duplicates)}."
+            )
 
         if not options["apply"]:
             self.stdout.write(self.style.WARNING(
@@ -211,6 +242,36 @@ class Command(BaseCommand):
                 keeper.save()
                 merged_groups += 1
 
+            deleted_picks = 0
+            for picks in top_pick_duplicates:
+                settled = [pick for pick in picks if pick.is_correct is not None]
+                if len(settled) > 1:
+                    # Two graded picks are slip history; do not rewrite it.
+                    self.stdout.write(self.style.ERROR(
+                        f"Skipped Top Picks with several graded results: "
+                        f"{[pick.pk for pick in picks]}"
+                    ))
+                    continue
+                keeper = sorted(
+                    picks,
+                    key=lambda pick: (pick.is_correct is not None, pick.confidence or 0, -pick.pk),
+                    reverse=True,
+                )[0]
+                for pick in picks:
+                    if pick.pk != keeper.pk:
+                        pick.delete()
+                        deleted_picks += 1
+
         self.stdout.write(self.style.SUCCESS(
             f"Cleanup complete: merged {merged_groups} groups and removed {deleted_rows} duplicate rows."
+            + (f" Removed {deleted_picks} duplicate Top Picks." if include_cross else "")
         ))
+
+    def _top_pick_duplicates(self):
+        """Top Picks for one real fixture in the same variant (and slip)."""
+        groups = defaultdict(list)
+        for pick in TopPick.objects.all().order_by("match_date", "pk").iterator(chunk_size=2000):
+            identity = fixture_identity_key(pick.match_date, pick.home_team, pick.away_team)
+            if identity[1] and identity[2]:
+                groups[(identity, pick.variant, pick.slip_batch_id)].append(pick)
+        return [picks for picks in groups.values() if len(picks) > 1]

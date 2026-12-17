@@ -7,6 +7,8 @@ from functools import lru_cache
 from django.core.cache import cache
 from django.conf import settings
 
+from .team_names import FOOTBALL_TEAM_LOGO_ALIASES, canonical_team_key, light_team_key  # noqa: F401
+
 COMPETITIONS = {
     # ── football-data.org (provider "FD") ──
     "PL": "Premier League",
@@ -476,12 +478,9 @@ FOOTBALL_COMPETITION_LOGO_SLUGS = {
 
 
 def _normalize_football_logo_name(name):
-    value = unicodedata.normalize("NFKD", str(name or ""))
-    value = value.encode("ascii", "ignore").decode("ascii").lower()
-    # Provider feeds and logo catalogues often disagree on common club suffixes.
-    # Strip only generic abbreviations; ambiguous global matches remain rejected.
-    value = re.sub(r"\b(?:football club|soccer club|fc|cf|afc|sc|club)\b", " ", value)
-    return re.sub(r"[^a-z0-9]+", " ", value).strip()
+    # Same identity as fixtures, de-duplication and model lookups; applied to
+    # catalogue names and provider names alike, aliases included.
+    return canonical_team_key(name)
 
 
 @lru_cache(maxsize=1)
@@ -516,196 +515,47 @@ def _football_logo_url(country_slug, item):
     )
 
 
-# Provider names and UI short names mapped to the catalogue's canonical
-# normalized names. Keep aliases explicit: fuzzy matching can assign the
-# wrong crest to clubs with similar names.
-FOOTBALL_TEAM_LOGO_ALIASES = {
-    # England
-    "man city": "manchester city",
-    "city": "manchester city",
-    "man utd": "manchester united",
-    "man united": "manchester united",
-    "spurs": "tottenham",
-    "tottenham hotspur": "tottenham",
-    "wolves": "wolverhampton wanderers",
-    "west ham united": "west ham",
-    "newcastle united": "newcastle",
-    "nottingham forest": "nottingham forest",
-    "nottm forest": "nottingham forest",
-    "sheffield utd": "sheffield united",
-    "sheff utd": "sheffield united",
-    "sheffield weds": "sheffield wednesday",
-    "qpr": "queens park rangers",
-    "west brom": "west bromwich albion",
-    "leicester city": "leicester",
-    "luton": "luton town",
-    "ipswich town": "ipswich",
-    "afc bournemouth": "bournemouth",
-    "brighton and hove albion": "brighton",
-    "cardiff": "cardiff city",
-    "wrexham": "wrexham",
-    "blackburn": "blackburn rovers",
-    "bolton": "bolton wanderers",
-    "middlesbrough fc": "middlesbrough",
-    "derby": "derby county",
-    "portsmouth fc": "portsmouth",
-    "preston": "preston north end",
-    "stoke": "stoke city",
-    "swansea": "swansea city",
-    "watford fc": "watford",
-    "coventry": "coventry city",
-    "plymouth": "plymouth argyle",
-    "oxford": "oxford united",
-    "bristol rovers fc": "bristol rovers",
-    "notts": "notts county",
-    # Spain
-    "athletic": "athletic bilbao",
-    "athletic club": "athletic bilbao",
-    "athletic bilbao": "athletic bilbao",
-    "barca": "barcelona",
-    "fc barcelona": "barcelona",
-    "atleti": "atletico madrid",
-    "atletico": "atletico madrid",
-    "real sociedad de futbol": "real sociedad",
-    "deportivo alaves": "deportivo alaves",
-    "alaves": "deportivo alaves",
-    "rayo": "rayo vallecano",
-    "las palmas ud": "las palmas",
-    "sporting gijon": "sporting gijon",
-    "real valladolid cf": "real valladolid",
-    "racing de santander": "racing santander",
-    # Italy
-    "ac milan": "milan",
-    "internazionale": "inter",
-    "inter milan": "inter",
-    "juventus fc": "juventus",
-    "roma": "as roma",
-    "napoli fc": "napoli",
-    "hellas": "hellas verona",
-    "verona": "hellas verona",
-    "sassuolo calcio": "sassuolo",
-    "torino fc": "torino",
-    "udinese calcio": "udinese",
-    # Germany
-    "bayern": "bayern munich",
-    "fc bayern munich": "bayern munich",
-    "bvb": "borussia dortmund",
-    "dortmund": "borussia dortmund",
-    "gladbach": "borussia monchengladbach",
-    "monchengladbach": "borussia monchengladbach",
-    "leverkusen": "bayer leverkusen",
-    "rb leipzig": "rb leipzig",
-    "koln": "cologne",
-    "fc koln": "cologne",
-    "st pauli": "st pauli",
-    "wolfsburg": "wolfsburg",
-    # France
-    "psg": "psg",
-    "paris saint germain": "psg",
-    "paris saint-germain": "psg",
-    "olympique marseille": "marseille",
-    "om": "marseille",
-    "olympique lyon": "olympique lyonnais",
-    "ol": "olympique lyonnais",
-    "monaco": "as monaco",
-    "rc lens": "rc lens",
-    "losc": "lille",
-    "saint etienne": "as saint etienne",
-    # Netherlands
-    "psv": "psv eindhoven",
-    "psv eindhoven": "psv eindhoven",
-    "feyenoord rotterdam": "feyenoord",
-    "fc twente": "twente",
-    "heerenveen": "sc heerenveen",
-    "nec": "n e c nijmegen",
-    # Portugal
-    "sporting lisbon": "sporting cp",
-    "sporting clube de portugal": "sporting cp",
-    "sl benfica": "benfica",
-    "fc porto": "fc porto",
-    "vitoria guimaraes": "vitoria de guimaraes",
-    "braga": "sc braga",
-    # Belgium / Scotland / Turkey / Greece
-    "anderlecht": "rsc anderlecht",
-    "royal antwerp": "royal antwerp",
-    "antwerp": "royal antwerp",
-    "club brugge kv": "club brugge",
-    "genk": "krc genk",
-    "gent": "kaa gent",
-    "union sg": "union saint gilloise",
-    "celtic fc": "celtic",
-    "rangers fc": "rangers",
-    "hearts fc": "hearts",
-    "hibs": "hibernian",
-    "besiktas": "besiktas",
-    "fener": "fenerbahce",
-    "fenerbahce istanbul": "fenerbahce",
-    "galatasaray istanbul": "galatasaray",
-    "trabzonspor": "trabzonspor",
-    "olympiakos": "olympiacos",
-    "aek": "aek athens",
-    "paok": "paok",
-    "panathinaikos fc": "panathinaikos",
-    # Saudi Arabia
-    "al hilal saudi": "al hilal",
-    "al nassr fc": "al nassr",
-    "al ahli saudi": "al ahli",
-    "al ittihad jeddah": "al ittihad",
-    "al shabab riyadh": "al shabab",
-    # Brazil
-    "athletico pr": "athletico paranaense",
-    "atletico mineiro": "atletico mineiro",
-    "galo": "atletico mineiro",
-    "corinthians sp": "corinthians",
-    "palmeiras sp": "palmeiras",
-    "flamengo rj": "flamengo",
-    "sao paulo fc": "sao paulo",
-    "internacional rs": "internacional",
-    "gremio": "gremio",
-    "santos": "santos fc",
-    "charleroi": "royal charleroi s c",
-    "rb bragantino": "rb bragantino",
-    # Argentina / Mexico / USA / Japan
-    "river": "river plate",
-    "boca": "boca juniors",
-    "racing club de avellaneda": "racing club",
-    "independiente de avellaneda": "independiente",
-    "club america": "club america",
-    "america": "club america",
-    "pumas": "unam pumas",
-    "tigres": "tigres uanl",
-    "chivas": "cd guadalajara",
-    "guadalajara": "cd guadalajara",
-    "la galaxy": "los angeles galaxy",
-    "lafc": "los angeles football club",
-    "nycfc": "new york city football club",
-    "new york city fc": "new york city football club",
-    "yokohama marinos": "yokohama f marinos",
-    "urawa": "urawa reds",
-}
 
 
 def get_football_team_logo_url(team_name, competition_code=None):
     key = _normalize_football_logo_name(team_name)
     if not key:
         return None
-    key = FOOTBALL_TEAM_LOGO_ALIASES.get(key, key)
 
     by_country, globally = _football_logo_indexes()
     country_slug = FOOTBALL_LOGO_COUNTRY_BY_COMPETITION.get(competition_code)
     if country_slug and country_slug != "tournaments":
         country_matches = by_country.get(country_slug, {}).get(key, [])
-        if len(country_matches) == 1:
-            return _football_logo_url(country_slug, country_matches[0])
-        if len(country_matches) > 1:
-            return None
+        chosen = _resolve_logo_tie(
+            team_name, key, [(country_slug, item) for item in country_matches],
+        )
+        if chosen or country_matches:
+            return _football_logo_url(*chosen) if chosen else None
 
     # International cups and unknown competition codes: only use a global
     # result when the normalized team name is unambiguous across countries.
-    matches = globally.get(key, [])
-    if len(matches) == 1:
-        return _football_logo_url(*matches[0])
-    return None
+    chosen = _resolve_logo_tie(team_name, key, globally.get(key, []))
+    return _football_logo_url(*chosen) if chosen else None
+
+
+def _resolve_logo_tie(team_name, key, candidates):
+    """Pick one catalogue entry, or None when the name stays ambiguous.
+
+    Several catalogue clubs can share an identity key ("AFC Wimbledon" /
+    "Wimbledon FC"). Only a provider name that is fuller than the bare key and
+    spelled exactly like one entry settles the tie; a bare name such as
+    "Racing" stays ambiguous and is never guessed.
+    """
+    if len(candidates) == 1:
+        return candidates[0]
+    wanted = light_team_key(team_name)
+    if not candidates or wanted == key:
+        return None
+    exact = [
+        candidate for candidate in candidates
+        if light_team_key(candidate[1].get("name")) == wanted
+    ]
+    return exact[0] if len(exact) == 1 else None
 
 
 @lru_cache(maxsize=1)

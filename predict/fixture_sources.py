@@ -26,6 +26,7 @@ from .providers import (
     dispatch_provider, get_provider, AF_KEY, LF_KEY, API_TOKEN,
     supports_open_matchday, supports_openfootball, LIVEFOOTBALL_LEAGUE_IDS,
 )
+from .team_names import canonical_team_key
 from .constants import APIFOOTBALL_LEAGUE_IDS, APIFOOTBALL_LEAGUE_SEARCH
 
 logger = logging.getLogger(__name__)
@@ -315,41 +316,7 @@ def _supplement_season_matches(provider, competition_code):
 
 
 def _team_key(value):
-    value = unicodedata.normalize("NFKD", (value or "").casefold())
-    value = "".join(char for char in value if not unicodedata.combining(char))
-    value = value.replace("ß", "ss").replace("&", " and ")
-    value = re.sub(r"\b(fc|cf|ac|sc|afc|club|de|da|del|ssc|fk|sk|sv|cd|ud)\b", " ", value)
-    value = re.sub(r"[^a-z0-9]+", " ", value)
-    value = " ".join(value.split())
-    aliases = {
-        "man city": "manchester city",
-        "man utd": "manchester united",
-        "manchester utd": "manchester united",
-        "brighton and hove albion": "brighton",
-        "brighton hove albion": "brighton",
-        "spurs": "tottenham",
-        "tottenham hotspur": "tottenham",
-        "celta vigo": "celta",
-        "athletic bilbao": "athletic",
-        "athletic club": "athletic",
-        "barca": "barcelona",
-        "atleti": "atletico madrid",
-        "atletico": "atletico madrid",
-        "inter": "inter milan",
-        "internazionale": "inter milan",
-        "fc internazionale": "inter milan",
-        "psg": "paris saint germain",
-        "paris sg": "paris saint germain",
-        "paris saint germain": "paris saint germain",
-        "bayern munchen": "bayern munich",
-        "bayern": "bayern munich",
-        "real betis": "betis",
-        "sporting lisbon": "sporting cp",
-        "sporting clube de portugal": "sporting cp",
-        "sporting clube portugal": "sporting cp",
-        "sporting portugal": "sporting cp",
-    }
-    return aliases.get(value, value)
+    return canonical_team_key(value)
 
 
 def _fixture_key(match):

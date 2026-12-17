@@ -14,6 +14,7 @@ import pandas as pd
 import requests
 from django.core.cache import cache
 from django.utils import timezone
+from .team_names import canonical_team_key
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_squared_error
 from sklearn.preprocessing import LabelEncoder
@@ -429,32 +430,9 @@ def explain_pick_reasons(market, features, match_prediction):
 
 
 def _normalize_team_lookup_value(name):
-    candidate = (name or "").strip().lower()
-    if not candidate:
-        return ""
-    candidate = candidate.replace("&", " and ")
-    candidate = re.sub(r"[^\w\s]", " ", candidate)
-    candidate = re.sub(r"\b(fc|cf|ac|sc|afc|club|de|da|del)\b", " ", candidate)
-    candidate = re.sub(r"\s+", " ", candidate).strip()
-    # Keep training-history lookups aligned with the same explicit provider
-    # aliases used by the logo catalogue. This avoids treating one club as two
-    # different teams when fixture and results providers use different names.
-    aliases = {
-        **FOOTBALL_TEAM_LOGO_ALIASES,
-        "manchester utd": "manchester united",
-        "brighton and hove albion": "brighton",
-        "brighton hove albion": "brighton",
-        "celta vigo": "celta",
-        "athletic club": "athletic bilbao",
-        "charleroi": "royal charleroi s c",
-        "royal charleroi s c": "royal charleroi s c",
-        "sporting lisbon": "sporting cp",
-        "olympique marseille": "marseille",
-        "olympique lyon": "lyon",
-        "barca": "barcelona",
-        "atleti": "atletico madrid",
-    }
-    return aliases.get(candidate, candidate)
+    # Delegates to the app-wide team identity so training lookups, fixture
+    # de-duplication and logo discovery all agree on which names are one club.
+    return canonical_team_key(name)
 
 
 def _team_name_aliases(name):
@@ -2273,6 +2251,131 @@ def canonical_fixture_match_id(competition_code, match_date, home_team, away_tea
     return "fx:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:46]
 
 
+def normalize_display_team_name(name, fallback=None, max_length=14):
+    candidate = (name or fallback or "").strip()
+    if not candidate:
+        return ""
+
+    # Verified English display aliases for teams commonly returned in Arabic.
+    # This is presentation-only: stored/source names remain unchanged.
+    arabic_team_aliases = {
+        "البنك الأهلي": "National Bank of Egypt",
+        "الجونة": "El Gouna",
+        "طلائع الجيش": "Tala'ea El Gaish",
+        "وادي دجلة": "Wadi Degla",
+        "الاتحاد السكندري": "Al Ittihad Alexandria",
+        "المقاولون العرب": "Arab Contractors",
+        "سيراميكا كليوباترا": "Ceramica Cleopatra",
+    }
+    candidate = arabic_team_aliases.get(candidate, candidate)
+
+    # Do not expose Arabic-script names in UI when no verified alias exists.
+    if any(0x0600 <= ord(char) <= 0x06FF for char in candidate):
+        candidate = "Team"
+
+    candidate = re.sub(r"\s+", " ", candidate.replace(".", " ")).strip()
+    replacements = {
+        "United": "Utd",
+        "Rovers": "Rov",
+        "Wanderers": "Wand",
+        "Athletic": "Ath",
+        "Atletico": "Atleti",
+        "Hotspur": "Spurs",
+        "Saint": "St",
+        "Sankt": "St",
+        "Santa": "Sta",
+        "Borussia": "B.",
+        "Sporting": "Sport",
+        "Deportivo": "Dep.",
+        "Internacional": "Inter",
+    }
+    drop_words = {"FC", "CF", "AC", "SC", "AFC", "CFC", "Club", "de", "da", "del", "the"}
+    preserved_tokens = {"PSG", "AEK", "PAOK", "CFR", "HJK", "AIK", "IFK", "BSC", "VfB", "TSG", "PEC"}
+
+    words = []
+    for raw_word in candidate.split():
+        raw_upper = raw_word.upper()
+
+        # Keep connector words lowercase so long names abbreviate naturally
+        # (for example, "Brighton and Hove Albion" -> "B. a. H. Albion").
+        if raw_word.lower() == "and":
+            words.append("and")
+            continue
+
+        if raw_upper in drop_words:
+            continue
+        if raw_word in preserved_tokens or raw_upper in preserved_tokens:
+            words.append(raw_word if raw_word in preserved_tokens else raw_upper)
+            continue
+        normalized_word = raw_word.capitalize() if raw_word.islower() else raw_word
+        words.append(replacements.get(normalized_word, normalized_word))
+
+    compact = " ".join(words) if words else candidate
+    if len(compact) <= max_length:
+        return compact
+
+    if len(words) >= 2:
+        abbreviated = " ".join(
+            [f"{word[0]}." for word in words[:-1] if word] + [words[-1]]
+        )
+        if len(abbreviated) <= max_length:
+            return abbreviated
+
+    return compact[: max_length - 1].rstrip() + "…"
+
+
+def fixture_identity_key(match_date, home_team, away_team, competition_code=None):
+    """Provider-independent identity of one real-world fixture.
+
+    Providers disagree on both team spellings ("Manchester United FC",
+    "Man United", "Man Utd") and competition labels for the same match. The
+    identity is therefore the match date plus each team resolved through
+    cached provider metadata and the display aliases, deliberately without
+    the competition: the same two clubs never meet twice on one date.
+    """
+    def team_key(name):
+        meta = get_team_metadata(name, competition_code) or {}
+        display = normalize_display_team_name(
+            meta.get("shortName"), fallback=name, max_length=100,
+        )
+        return _normalize_team_lookup_value(display)
+
+    return (str(match_date or "")[:10], team_key(home_team), team_key(away_team))
+
+
+def _fixture_row_completeness(row):
+    has_score = (
+        getattr(row, "actual_home_goals", None) is not None
+        and getattr(row, "actual_away_goals", None) is not None
+    )
+    status = str(getattr(row, "status", "") or "").upper()
+    return (has_score, status in {"FINISHED", "AWARDED"})
+
+
+def dedupe_fixture_rows(rows, key=None):
+    """Collapse prediction rows that describe the same fixture.
+
+    Order follows each fixture's first appearance. Within a group the row
+    carrying a settled result wins (so results/accuracy are never hidden),
+    otherwise the first row in the given order is kept.
+    """
+    if key is None:
+        key = lambda row: fixture_identity_key(
+            row.match_date, row.home_team, row.away_team, row.competition,
+        )
+    chosen = {}
+    order = []
+    for row in rows:
+        fixture_key = key(row)
+        current = chosen.get(fixture_key)
+        if current is None:
+            chosen[fixture_key] = row
+            order.append(fixture_key)
+        elif _fixture_row_completeness(row) > _fixture_row_completeness(current):
+            chosen[fixture_key] = row
+    return [chosen[fixture_key] for fixture_key in order]
+
+
 def save_predictions(matches, model_home=None, model_away=None, le=None, match_date=None, competition_code=None, actual_result_map=None):
     """
     Backwards-compatible save_predictions used by your tasks.py:
@@ -2286,6 +2389,8 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
     saved = []
     # If we don't have Django models available (e.g., during test), return structured dicts
     use_db = MatchPrediction is not None
+    # match_date -> {fixture identity: stored row}, loaded once per date.
+    same_day_identities = {}
 
     for match in matches:
         try:
@@ -2311,6 +2416,25 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
                         if _normalize_team_lookup_value(row.home_team) == normalized_home
                         and _normalize_team_lookup_value(row.away_team) == normalized_away
                     ), None)
+                if existing_obj is None:
+                    # Another provider may already have stored this fixture
+                    # under a different competition label or team alias.
+                    # Keep that row untouched instead of inserting a second
+                    # prediction for the same real-world match.
+                    identity = fixture_identity_key(mdate, home, away, competition)
+                    if mdate not in same_day_identities:
+                        same_day_identities[mdate] = {}
+                        for row in MatchPrediction.objects.filter(match_date=mdate).order_by("pk"):
+                            same_day_identities[mdate].setdefault(
+                                fixture_identity_key(
+                                    row.match_date, row.home_team, row.away_team, row.competition,
+                                ),
+                                row,
+                            )
+                    cross_provider_obj = same_day_identities[mdate].get(identity)
+                    if cross_provider_obj is not None:
+                        saved.append(cross_provider_obj)
+                        continue
 
             # Finished/awarded forecasts are immutable snapshots. Avoid running
             # inference for them and never replace the prediction used for evaluation.
@@ -2412,6 +2536,10 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
                         for field, value in prediction_fields.items():
                             setattr(obj, field, value)
                         obj.save()
+                if mdate in same_day_identities:
+                    same_day_identities[mdate].setdefault(
+                        fixture_identity_key(mdate, home, away, competition), obj,
+                    )
                 # If actual_result_map provided and contains this fixture, update actuals & accuracy
                 if actual_result_map:
                     key = (home, away)
@@ -2680,7 +2808,9 @@ def _collect_top_pick_candidates(rank_limit=4):
     today = timezone.localdate()
     matches = MatchPrediction.objects.select_related("odds").filter(
         match_date__gte=today,
-    ).exclude(status__in=["FINISHED", "POSTPONED", "CANCELLED"]).order_by("match_date")
+    ).exclude(status__in=["FINISHED", "POSTPONED", "CANCELLED"]).order_by("match_date", "pk")
+    # One candidate set per real fixture, however many providers stored it.
+    matches = dedupe_fixture_rows(matches)
 
     picks_by_date_candidates = defaultdict(list)
     model_bundles = {}

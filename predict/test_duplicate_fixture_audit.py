@@ -4,7 +4,7 @@ from io import StringIO
 from django.core.management import call_command
 from django.test import TestCase
 
-from predict.models import MatchOdds, MatchPrediction
+from predict.models import MatchOdds, MatchPrediction, TopPick
 
 
 class DuplicateFixtureAuditTests(TestCase):
@@ -98,3 +98,85 @@ class DuplicateFixtureAuditTests(TestCase):
         self.assertEqual(odds.away_win, 4.5)
         self.assertEqual(odds.market_sources["home"], "The Odds API")
         self.assertEqual(odds.market_sources["draw"], "API-Football")
+
+
+class CrossProviderDuplicateCleanupTests(TestCase):
+    day = date(2026, 12, 12)
+
+    def create(self, match_id, competition, home, away, **extra):
+        values = {
+            "match_id": match_id, "competition": competition, "match_date": self.day,
+            "home_team": home, "away_team": away, "status": "TIMED",
+            "predicted_home_goals": 1, "predicted_away_goals": 0, "predicted_result": "Home",
+        }
+        values.update(extra)
+        return MatchPrediction.objects.create(**values)
+
+    def test_cross_label_rows_are_reported_but_kept_without_flag(self):
+        self.create("a", "PL", "Manchester United FC", "Fulham FC")
+        self.create("b", "ENG1", "Man Utd", "Fulham")
+
+        output = StringIO()
+        call_command("audit_duplicate_fixtures", "--apply", stdout=output)
+
+        self.assertEqual(MatchPrediction.objects.count(), 2)
+        self.assertIn("Cross-competition candidate groups: 1", output.getvalue())
+
+    def test_flag_merges_cross_label_rows_keeping_the_settled_one(self):
+        self.create("a", "PL", "Manchester United FC", "Fulham FC")
+        settled = self.create(
+            "b", "ENG1", "Man Utd", "Fulham",
+            status="FINISHED", actual_home_goals=2, actual_away_goals=0,
+        )
+        self.create("c", "PL", "Arsenal", "Chelsea")
+
+        output = StringIO()
+        call_command(
+            "audit_duplicate_fixtures", "--apply", "--include-cross-competition", stdout=output,
+        )
+
+        self.assertEqual(MatchPrediction.objects.count(), 2)
+        keeper = MatchPrediction.objects.get(pk=settled.pk)
+        self.assertEqual((keeper.actual_home_goals, keeper.status), (2, "FINISHED"))
+        self.assertTrue(keeper.is_accurate)
+
+    def test_flag_is_read_only_without_apply(self):
+        self.create("a", "PL", "Manchester United FC", "Fulham FC")
+        self.create("b", "ENG1", "Man Utd", "Fulham")
+        TopPick.objects.create(match_date=self.day, home_team="Manchester United FC",
+                               away_team="Fulham FC", variant="1", tip="1", confidence=70)
+        TopPick.objects.create(match_date=self.day, home_team="Man Utd",
+                               away_team="Fulham", variant="1", tip="1", confidence=65)
+
+        output = StringIO()
+        call_command("audit_duplicate_fixtures", "--include-cross-competition", stdout=output)
+
+        self.assertEqual(MatchPrediction.objects.count(), 2)
+        self.assertEqual(TopPick.objects.count(), 2)
+        self.assertIn("Duplicate Top Pick groups: 1", output.getvalue())
+
+    def test_flag_removes_duplicate_top_picks_but_keeps_graded_history(self):
+        graded = TopPick.objects.create(
+            match_date=self.day, home_team="Manchester United FC", away_team="Fulham FC",
+            variant="1", tip="1", confidence=60, is_correct=True, actual_tip="1",
+        )
+        TopPick.objects.create(match_date=self.day, home_team="Man Utd",
+                               away_team="Fulham", variant="1", tip="1", confidence=80)
+        # Different variant: not a duplicate.
+        TopPick.objects.create(match_date=self.day, home_team="Man Utd",
+                               away_team="Fulham", variant="6", tip="GG", confidence=55)
+        # Two graded picks for one fixture are slip history and are left alone.
+        TopPick.objects.create(match_date=self.day, home_team="Arsenal FC", away_team="Chelsea FC",
+                               variant="1", tip="1", confidence=70, is_correct=False)
+        TopPick.objects.create(match_date=self.day, home_team="Arsenal", away_team="Chelsea",
+                               variant="1", tip="1", confidence=70, is_correct=True)
+
+        output = StringIO()
+        call_command(
+            "audit_duplicate_fixtures", "--apply", "--include-cross-competition", stdout=output,
+        )
+
+        remaining = set(TopPick.objects.values_list("pk", flat=True))
+        self.assertIn(graded.pk, remaining)
+        self.assertEqual(TopPick.objects.count(), 4)
+        self.assertIn("Skipped Top Picks with several graded results", output.getvalue())

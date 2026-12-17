@@ -7,6 +7,11 @@ on:
         description: 'Type APPLY_DUPLICATE_FIXTURE_CLEANUP to authorize production cleanup'
         required: true
         type: string
+      include_cross_competition:
+        description: 'Also merge one fixture stored by different providers (other competition label or team alias) and its duplicate Top Picks'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -42,6 +47,11 @@ jobs:
           mkdir -p "$BACKUP_DIR"
           chmod 700 "$BACKUP_DIR"
 
+          AUDIT_ARGS=()
+          if [[ "${{ inputs.include_cross_competition }}" == "true" ]]; then
+            AUDIT_ARGS+=(--include-cross-competition)
+          fi
+
           COMPOSE=(docker compose --project-name ix_tips --project-directory "$PROJECT_DIR" -f "$PROJECT_DIR/docker-compose.yml")
           if [[ -f "$PROJECT_DIR/docker-compose.override.yml" ]]; then
             COMPOSE+=(-f "$PROJECT_DIR/docker-compose.override.yml")
@@ -72,12 +82,12 @@ jobs:
           ls -lh "$BACKUP_FILE"
 
           echo "Running pre-cleanup duplicate audit."
-          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures | tee "$BEFORE_LOG"
+          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures "${AUDIT_ARGS[@]}" | tee "$BEFORE_LOG"
 
           echo "Applying approved duplicate fixture merge."
-          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures --apply | tee "$APPLY_LOG"
+          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures --apply "${AUDIT_ARGS[@]}" | tee "$APPLY_LOG"
 
           echo "Running post-cleanup read-only audit."
-          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures | tee "$AFTER_LOG"
+          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures "${AUDIT_ARGS[@]}" | tee "$AFTER_LOG"
 
           echo "Cleanup workflow completed. Backup and audit logs are retained in $BACKUP_DIR."

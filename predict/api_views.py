@@ -23,6 +23,7 @@ from .views import (
     get_cached_kickoff_time,
 )
 from .utils import (
+    dedupe_fixture_rows,
     scoreline_predictions,
     get_team_recent_form,
 )
@@ -214,9 +215,11 @@ def api_predictions_v1(request):
     if competition:
         qs = qs.filter(competition=competition)
 
-    total = qs.count()
+    # Dedupe before paginating so totals and pages count each fixture once.
+    fixtures = dedupe_fixture_rows(qs)
+    total = len(fixtures)
     start = (page - 1) * page_size
-    predictions = list(qs[start : start + page_size])
+    predictions = fixtures[start : start + page_size]
 
     # Batch-resolve all per-row lookups — O(unique_teams) instead of O(2N).
     team_names = {p.home_team for p in predictions} | {p.away_team for p in predictions}

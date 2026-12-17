@@ -1,0 +1,72 @@
+from django.test import SimpleTestCase
+
+from predict.constants import get_football_team_logo_url
+from predict.fixture_sources import _team_key
+from predict.team_names import canonical_team_key, team_alias_groups
+from predict.utils import _normalize_team_lookup_value
+
+
+class CanonicalTeamKeyTests(SimpleTestCase):
+    def assertSameClub(self, *names):
+        keys = {canonical_team_key(name) for name in names}
+        self.assertEqual(len(keys), 1, f"{names} -> {keys}")
+
+    def test_provider_prefixes_suffixes_and_years_are_ignored(self):
+        self.assertSameClub("SV Werder Bremen", "Werder Bremen")
+        self.assertSameClub("TSG 1899 Hoffenheim", "Hoffenheim")
+        self.assertSameClub("SSC Napoli", "Napoli")
+        self.assertSameClub("FC Twente '65", "Twente")
+        self.assertSameClub("Stade Rennais FC 1901", "Rennes")
+
+    def test_accents_and_dotted_abbreviations_are_folded(self):
+        self.assertSameClub("FC Bayern München", "Bayern Munich", "Bayern")
+        self.assertSameClub("F.C. Copenhagen", "FC København")
+
+    def test_aliases_from_every_former_table_agree(self):
+        self.assertSameClub("Man Utd", "Manchester United FC", "Manchester Utd")
+        self.assertSameClub("FC Internazionale Milano", "Inter", "Inter Milan")
+        self.assertSameClub("Club Atlético de Madrid", "Atleti", "Atletico Madrid")
+        self.assertSameClub("Santos", "Santos FC")
+        self.assertSameClub("SC Braga", "Braga", "Sporting Clube de Braga")
+
+    def test_different_clubs_stay_different(self):
+        self.assertNotEqual(canonical_team_key("Atlanta United"), canonical_team_key("Atlanta United 2"))
+        self.assertNotEqual(canonical_team_key("Brest"), canonical_team_key("AS Brest"))
+        self.assertNotEqual(canonical_team_key("Atletico Madrid"), canonical_team_key("Atletico Mineiro"))
+        self.assertNotEqual(canonical_team_key("Inter"), canonical_team_key("Internacional"))
+
+    def test_non_latin_names_are_kept_not_erased(self):
+        self.assertTrue(canonical_team_key("البنك الأهلي"))
+        self.assertNotEqual(canonical_team_key("البنك الأهلي"), canonical_team_key("الجونة"))
+
+    def test_key_is_idempotent(self):
+        for name in ("SV Werder Bremen", "Man Utd", "FC Internazionale Milano", "Santos FC"):
+            key = canonical_team_key(name)
+            self.assertEqual(canonical_team_key(key), key)
+
+    def test_all_app_normalisers_share_the_same_identity(self):
+        for name in ("SV Werder Bremen", "Man Utd", "Club Atlético de Madrid"):
+            self.assertEqual(_normalize_team_lookup_value(name), canonical_team_key(name))
+            self.assertEqual(_team_key(name), canonical_team_key(name))
+
+    def test_alias_groups_never_merge_two_catalogue_clubs(self):
+        for root, members in team_alias_groups().items():
+            self.assertLessEqual(len(members), 6, f"suspiciously large alias group {root}: {members}")
+
+
+class LogoDiscoveryTests(SimpleTestCase):
+    def test_provider_long_names_resolve_to_club_badges(self):
+        for name, competition in (
+            ("SV Werder Bremen", "BL1"),
+            ("SSC Napoli", "SA"),
+            ("FC Internazionale Milano", "SA"),
+            ("Club Atlético de Madrid", "PD"),
+            ("Santos FC", "BSA"),
+            ("Sporting Clube de Braga", "PPL"),
+        ):
+            url = get_football_team_logo_url(name, competition)
+            self.assertTrue(url and "football-logos.cc" in url, f"{name} -> {url}")
+
+    def test_fuller_name_breaks_catalogue_tie_but_bare_name_does_not(self):
+        self.assertIn("racing-club", get_football_team_logo_url("Racing Club", "ARG") or "")
+        self.assertIsNone(get_football_team_logo_url("Racing", "ARG"))

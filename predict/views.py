@@ -41,6 +41,9 @@ from .constants import (
 )
 from .utils import (
     _market_odds_value,
+    dedupe_fixture_rows,
+    fixture_identity_key,
+    normalize_display_team_name,
     explain_pick_reasons,
     fetch_competition_scorers,
     fetch_matches_by_date,
@@ -1031,10 +1034,8 @@ def top_picks_view(request):
             fallback=raw_away_team,
             max_length=24,
         )
-        display_fixture_key = (
-            pick.get("match_date"),
-            normalize_team_lookup_key(home_name),
-            normalize_team_lookup_key(away_name),
+        display_fixture_key = fixture_identity_key(
+            pick.get("match_date"), metadata_home_name, metadata_away_name, competition_code,
         )
         if display_fixture_key in seen_display_fixture_keys:
             continue
@@ -1362,6 +1363,8 @@ def build_market_pick_rows(group_key=None, market_name=None, scope_key=None, sor
     for competition_code, refresh_date in refresh_pairs:
         if competition_code and refresh_date:
             refresh_prediction_statuses(competition_code, refresh_date)
+    # Read rows after the status refresh, then show each fixture once.
+    predictions = dedupe_fixture_rows(predictions)
 
     for prediction in predictions:
         competition_code = prediction.competition
@@ -1902,7 +1905,9 @@ def clear_cache_now(request):
 
 
 def results_view(request):
-    matches = MatchPrediction.objects.filter(status="FINISHED").order_by('-match_date')
+    matches = dedupe_fixture_rows(
+        MatchPrediction.objects.filter(status="FINISHED").order_by('-match_date')
+    )
     for match in matches:
         match.correct = (match.predicted_home_goals is not None and match.predicted_away_goals is not None and
                          ((match.predicted_home_goals > match.predicted_away_goals and match.actual_home_goals > match.actual_away_goals) or
@@ -2013,79 +2018,6 @@ def safe_logo_name(team_name):
 
 def competition_logo(code):
     return resolve_competition_logo(code)
-
-
-def normalize_display_team_name(name, fallback=None, max_length=14):
-    candidate = (name or fallback or "").strip()
-    if not candidate:
-        return ""
-
-    # Verified English display aliases for teams commonly returned in Arabic.
-    # This is presentation-only: stored/source names remain unchanged.
-    arabic_team_aliases = {
-        "البنك الأهلي": "National Bank of Egypt",
-        "الجونة": "El Gouna",
-        "طلائع الجيش": "Tala'ea El Gaish",
-        "وادي دجلة": "Wadi Degla",
-        "الاتحاد السكندري": "Al Ittihad Alexandria",
-        "المقاولون العرب": "Arab Contractors",
-        "سيراميكا كليوباترا": "Ceramica Cleopatra",
-    }
-    candidate = arabic_team_aliases.get(candidate, candidate)
-
-    # Do not expose Arabic-script names in UI when no verified alias exists.
-    if any(0x0600 <= ord(char) <= 0x06FF for char in candidate):
-        candidate = "Team"
-
-    candidate = re.sub(r"\s+", " ", candidate.replace(".", " ")).strip()
-    replacements = {
-        "United": "Utd",
-        "Rovers": "Rov",
-        "Wanderers": "Wand",
-        "Athletic": "Ath",
-        "Atletico": "Atleti",
-        "Hotspur": "Spurs",
-        "Saint": "St",
-        "Sankt": "St",
-        "Santa": "Sta",
-        "Borussia": "B.",
-        "Sporting": "Sport",
-        "Deportivo": "Dep.",
-        "Internacional": "Inter",
-    }
-    drop_words = {"FC", "CF", "AC", "SC", "AFC", "CFC", "Club", "de", "da", "del", "the"}
-    preserved_tokens = {"PSG", "AEK", "PAOK", "CFR", "HJK", "AIK", "IFK", "BSC", "VfB", "TSG", "PEC"}
-
-    words = []
-    for raw_word in candidate.split():
-        raw_upper = raw_word.upper()
-
-        # Keep connector words lowercase so long names abbreviate naturally
-        # (for example, "Brighton and Hove Albion" -> "B. a. H. Albion").
-        if raw_word.lower() == "and":
-            words.append("and")
-            continue
-
-        if raw_upper in drop_words:
-            continue
-        if raw_word in preserved_tokens or raw_upper in preserved_tokens:
-            words.append(raw_word if raw_word in preserved_tokens else raw_upper)
-            continue
-        normalized_word = raw_word.capitalize() if raw_word.islower() else raw_word
-        words.append(replacements.get(normalized_word, normalized_word))
-
-    compact = " ".join(words) if words else candidate
-    if len(compact) <= max_length:
-        return compact
-
-    if len(words) >= 2:
-        abbreviated = " ".join(
-            [f"{word[0]}." for word in words[:-1] if word] + [words[-1]]
-        )
-        if len(abbreviated) <= max_length:
-            return abbreviated
-
-    return compact[: max_length - 1].rstrip() + "…"
 
 
 def normalize_display_competition_name(name, code=None, max_length=12):
@@ -2547,7 +2479,9 @@ def build_combo_builder_context(size=5, market_filter="", style="safe"):
     size = size if size in {3, 5, 10} else 5
     style = style if style in {"safe", "value"} else "safe"
 
-    predictions = MatchPrediction.objects.select_related("odds").filter(match_date__gte=today).order_by("match_date", "competition", "home_team")
+    predictions = dedupe_fixture_rows(
+        MatchPrediction.objects.select_related("odds").filter(match_date__gte=today).order_by("match_date", "competition", "home_team")
+    )
     model_bundles = {}
     candidates = []
 
@@ -3067,12 +3001,10 @@ def predictions_view(request):
     if selected_code:
         predictions = predictions.filter(competition__in=selected_competition_values)
 
-    # Collapse rows by the fixture identity actually presented to users.
-    # Providers may store different aliases for the same club; metadata can
-    # resolve those aliases to identical short display names even when the
-    # raw database team strings differ.
+    # Several providers can store the same real-world fixture under
+    # different team aliases or competition labels. Show it once.
+    predictions = dedupe_fixture_rows(predictions)
     display_data = []
-    seen_fixture_keys = set()
     for prediction in predictions:
         meta_home = get_team_metadata(prediction.home_team, prediction.competition)
         meta_away = get_team_metadata(prediction.away_team, prediction.competition)
@@ -3088,19 +3020,6 @@ def predictions_view(request):
             if prediction.competition in competitions
             else NAME_TO_CODE.get(prediction.competition.lower().strip(), "default")
         )
-        # The same real-world fixture can be imported under different
-        # competition labels by separate providers. Competition is therefore
-        # deliberately excluded from the display identity on a single selected
-        # match date; otherwise alias-resolved duplicates survive this pass.
-        fixture_key = (
-            prediction.match_date,
-            normalize_team_lookup_key(home_display_name),
-            normalize_team_lookup_key(away_display_name),
-        )
-        if fixture_key in seen_fixture_keys:
-            continue
-        seen_fixture_keys.add(fixture_key)
-
         competition_name = competitions.get(comp_code, prediction.competition)
         competition_logo_path = resolve_competition_logo(comp_code)
 
@@ -3265,7 +3184,9 @@ def _resolve_prediction_date(match_date_str):
 
 def build_correct_score_rows(match_date_str=None):
     selected_date, predictions = _resolve_prediction_date(match_date_str)
-    predictions = predictions.order_by("match_date", "competition", "home_team")
+    predictions = dedupe_fixture_rows(
+        predictions.order_by("match_date", "competition", "home_team")
+    )
     rows = []
 
     def _raw_goal_expectations(prediction):
@@ -3350,7 +3271,7 @@ def build_anytime_scorer_rows(match_date_str=None):
         if competition_code and refresh_date:
             refresh_prediction_statuses(competition_code, refresh_date)
 
-    predictions = predictions.select_related("odds")
+    predictions = dedupe_fixture_rows(predictions.select_related("odds"))
 
     def scorer_candidates_for_team(team_name, competition_code):
         if competition_code not in scorer_cache:
