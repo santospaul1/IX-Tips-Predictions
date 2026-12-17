@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import time
 from unittest.mock import MagicMock, patch
 
 from django.conf import settings
@@ -63,15 +64,27 @@ class ModelLoadingTests(SimpleTestCase):
         old = ("old", "old", {"feature_columns": [], "team_profiles": {}})
         new = ("new", "new", {"feature_columns": [], "team_profiles": {}})
         utils._MODEL_REGISTRY["TST"] = old
-        utils._MODEL_REGISTRY_CHECKED_AT["TST"] = 0  # last checked long ago
+        # Last checked over an hour ago, measured from now so the test holds on
+        # a freshly booted machine too.
+        utils._MODEL_REGISTRY_CHECKED_AT["TST"] = time.monotonic() - utils.MODEL_REGISTRY_RECHECK_SECONDS - 1
         self.store.get.return_value = new
         with patch("predict.utils._store_team_profiles"), web_request_scope():
+            self.assertIs(utils.get_or_train_model_bundle("TST"), new)
+
+    def test_model_never_rechecked_is_checked_even_soon_after_boot(self):
+        old = ("old", "old", {"feature_columns": [], "team_profiles": {}})
+        new = ("new", "new", {"feature_columns": [], "team_profiles": {}})
+        utils._MODEL_REGISTRY["TST"] = old  # loaded, never rechecked
+        self.store.get.return_value = new
+        # Machine booted 10 minutes ago.
+        with patch("predict.utils.time.monotonic", return_value=600.0), \
+                patch("predict.utils._store_team_profiles"), web_request_scope():
             self.assertIs(utils.get_or_train_model_bundle("TST"), new)
 
     def test_loaded_model_is_kept_when_file_cache_expired(self):
         old = ("old", "old", {"feature_columns": [], "team_profiles": {}})
         utils._MODEL_REGISTRY["TST"] = old
-        utils._MODEL_REGISTRY_CHECKED_AT["TST"] = 0
+        utils._MODEL_REGISTRY_CHECKED_AT["TST"] = time.monotonic() - utils.MODEL_REGISTRY_RECHECK_SECONDS - 1
         with patch("predict.utils.fetch_training_data_all_seasons") as fetch:
             self.assertIs(utils.get_or_train_model_bundle("TST"), old)
         fetch.assert_not_called()

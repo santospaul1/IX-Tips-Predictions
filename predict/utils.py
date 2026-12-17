@@ -2031,8 +2031,10 @@ def get_or_train_model_bundle(competition_code, force_refresh=False):
     # L1 — in-process memory (instant, zero network)
     in_memory = _MODEL_REGISTRY.get(competition_code)
     if not force_refresh and in_memory is not None:
-        checked_at = _MODEL_REGISTRY_CHECKED_AT.get(competition_code, 0)
-        if time.monotonic() - checked_at < MODEL_REGISTRY_RECHECK_SECONDS:
+        # None means "never checked". Not 0: monotonic time counts from boot,
+        # so on a machine up for under an hour 0 would look recent.
+        checked_at = _MODEL_REGISTRY_CHECKED_AT.get(competition_code)
+        if checked_at is not None and time.monotonic() - checked_at < MODEL_REGISTRY_RECHECK_SECONDS:
             return in_memory
 
     # L2 — file cache on disk (fast, survives request but not restart)
