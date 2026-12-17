@@ -3,3 +3,8 @@ fly.toml
 *.sqlite3
 staticfiles/
 .env
+__pycache__/
+*.pyc
+cache/
+cached_data.pkl
+celerybeat-schedule

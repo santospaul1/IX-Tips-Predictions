@@ -1,13 +1,13 @@
 # ⚽ IX-Tips – Football Prediction System
 
-**IX-Tips** is an intelligent football match prediction system built with **Django**, **Celery**, and **scikit-learn**. It fetches real-time fixtures, trains ML models using historical data, generates predictions, and displays daily tips with accuracy evaluation.
+**IX-Tips** is an intelligent football match prediction system built with **Django** and **scikit-learn**. It fetches real-time fixtures, trains ML models using historical data, generates predictions, and displays daily tips with accuracy evaluation.
 
 ---
 
 ## 📌 Features
 
 - 🔮 Predict match outcomes using machine learning (RandomForest).
-- ⏰ Schedule automatic weekly predictions via **Celery**.
+- ⏰ Scheduled fetching, training, predictions and grading (supercronic).
 - 🧠 Store and compare actual results vs predictions.
 - 🟢 Highlight correct, 🔴 incorrect, 🔵 upcoming predictions.
 - ⚙️ Admin dashboard with live prediction tools and metadata monitoring.
@@ -18,7 +18,7 @@
 
 ## 🛠️ Technologies Used
 
-- **Backend:** Django, Celery, Redis, SQLite
+- **Backend:** Django, PostgreSQL, Docker (gunicorn + supercronic)
 - **Machine Learning:** scikit-learn (RandomForest, LabelEncoder)
 - **Frontend:** Bootstrap, jQuery, AJAX
 - **Data Source:** [football-data.org](https://football-data.org)
@@ -62,19 +62,14 @@
 
 ---
 
-## 🧵 Celery Integration
+## ⏰ Scheduled jobs
 ---
-### 1.Start a Redis server:
+In production the `cron` container runs [`crontab`](crontab) with supercronic.
+Each line calls `python manage.py run_task <job>` (lfrefresh, training,
+predictions, odds, tables, metadata, live). The `live` job also grades Top
+Picks; to grade the backlog by hand run:
 ```bash
-redis-server
-```
-#### 2.Start Celery worker:
-```bash
-celery -A IX_Tips worker -l info
-```
-### 3.Start Celery beat (optional for periodic tasks):
-```bash
-celery -A ix_tips beat -l info
+python manage.py run_task grade
 ```
 ---
 ## Supported Competitions

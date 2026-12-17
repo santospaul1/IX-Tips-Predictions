@@ -26,6 +26,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.db.models import Count, F, Q
 
 logger = logging.getLogger(__name__)
@@ -1254,24 +1255,6 @@ def export_won_slips_pdf(request):
     return response
 
 
-@require_GET
-def combo_builder_view(request):
-    try:
-        size = int(request.GET.get("size", 5))
-    except (TypeError, ValueError):
-        size = 5
-    market_filter = request.GET.get("market", "")
-    style = request.GET.get("style", "safe")
-
-    context = build_combo_builder_context(size=size, market_filter=market_filter, style=style)
-    context["tracked_slip"] = auto_track_combo_slip(context, size=size, market_filter=market_filter, style=style)
-    context["saved_slips"] = recent_saved_combo_slips()
-    context["combo_tracking_summary"] = combo_slip_tracking_summary()
-    selected_code = request.GET.get("competition", "PL")
-    context["league_table"] = get_league_table(selected_code)
-    context["competitions"] = competitions
-    context["selected_competition"] = selected_code
-    return render(request, "predict/combo_builder.html", context)
 
 
 def get_market_groups():
@@ -1579,64 +1562,8 @@ def market_picks_view(request):
     })
 
 
-@require_POST
-def save_combo_slip_view(request):
-    try:
-        size = int(request.POST.get("size", 5))
-    except (TypeError, ValueError):
-        size = 5
-    market_filter = request.POST.get("market", "")
-    style = request.POST.get("style", "safe")
-    context = build_combo_builder_context(size=size, market_filter=market_filter, style=style)
-    combo_rows = context.get("combo_rows") or []
-    summary = context.get("summary")
-
-    if not combo_rows or not summary:
-        messages.error(request, "No combo is available to save for the current selection.")
-        return redirect(f"{reverse('combo_builder')}?size={size}&market={quote(market_filter)}&style={style}")
-
-    slip_name = (request.POST.get("name") or "").strip()
-    if not slip_name:
-        market_label = market_filter or "Mixed"
-        slip_name = f"{style.title()} {size}-Leg {market_label}"
-
-    slip = ComboSlip.objects.create(
-        name=slip_name,
-        size=summary["legs"],
-        market_filter=market_filter,
-        style=style,
-        combined_odds=summary.get("combined_odds"),
-        average_confidence=summary.get("average_confidence") or 0,
-        priced_legs=summary.get("priced_legs") or 0,
-        auto_generated=False,
-        signature=None,
-    )
-    ComboSlipLeg.objects.bulk_create([
-        ComboSlipLeg(
-            slip=slip,
-            match_date=row["match_date"],
-            competition=row["competition"],
-            home_team=row["home_team"],
-            away_team=row["away_team"],
-            tip=row["tip"],
-            confidence=row["confidence"],
-            odds=row.get("odds"),
-        )
-        for row in combo_rows
-    ])
-
-    messages.success(request, f'Saved combo slip "{slip.name}".')
-    return redirect(f"{reverse('combo_builder')}?size={size}&market={quote(market_filter)}&style={style}")
 
 
-@require_POST
-def generate_all_combo_slips_view(request):
-    stats = generate_all_combo_slips()
-    messages.success(
-        request,
-        f"Tracked combos refreshed. Created {stats['created']}, already tracked {stats['existing']}, skipped {stats['skipped']}.",
-    )
-    return redirect(reverse("combo_builder"))
 
 
 @staff_required
@@ -1953,46 +1880,10 @@ def suggest_match_date(request):
     })
 
 
-def view_predictions(request):
-    competition = request.GET.get("competition")
-    date_q = request.GET.get("date")
-    predictions = MatchPrediction.objects.all()
-
-    if competition:
-        predictions = predictions.filter(competition=competition)
-
-    if date_q:
-        predictions = predictions.filter(match_date=date_q)
-
-    return render(request, "predict/view_predictions.html", {
-        "predictions": predictions,
-        "competition": competition,
-        "date": date_q
-    })
 
 
-def view_cache_status(request):
-    cache_status = []
-    for comp in COMPETITIONS:
-        key = f"training_data_{comp}"
-        df = cache.get(key)
-        if df is not None:
-            cache_status.append({
-                "competition": comp,
-                "cached": True,
-                "entries": len(df)
-            })
-        else:
-            cache_status.append({
-                "competition": comp,
-                "cached": False,
-                "entries": 0
-            })
-    return render(request, "predict/cache_status.html", {"cache_status": cache_status})
 
 
-def safe_logo_name(team_name):
-    return quote(f"{team_name}.png")
 
 
 def competition_logo(code):
@@ -2729,79 +2620,10 @@ def combo_slip_tracking_summary(all_slips=None):
     return summary
 
 
-def generate_all_combo_slips():
-    created_count = 0
-    existing_count = 0
-    skipped_count = 0
-    market_options = build_combo_builder_context().get("market_options", [])
-
-    for size in (3, 5, 10):
-        for style in ("safe", "value"):
-            for market_filter in market_options:
-                context = build_combo_builder_context(
-                    size=size,
-                    market_filter=market_filter,
-                    style=style,
-                )
-                if not context.get("combo_rows") or not context.get("summary"):
-                    skipped_count += 1
-                    continue
-
-                tracked_slip, created = auto_track_combo_slip(
-                    context,
-                    size=size,
-                    market_filter=market_filter,
-                    style=style,
-                    return_created=True,
-                )
-                if tracked_slip is None:
-                    skipped_count += 1
-                    continue
-                if created:
-                    created_count += 1
-                else:
-                    existing_count += 1
-
-    return {
-        "created": created_count,
-        "existing": existing_count,
-        "skipped": skipped_count,
-    }
 
 
-def build_combo_history_payload(status_filter="all"):
-    valid_statuses = {"all", "won", "active", "lost", "void", "pending"}
-    if status_filter not in valid_statuses:
-        status_filter = "all"
-
-    saved_slips = recent_saved_combo_slips(limit=500)
-    tracking_summary = combo_slip_tracking_summary(saved_slips)
-    if status_filter != "all":
-        saved_slips = [slip for slip in saved_slips if slip["slip_status"] == status_filter]
-
-    return {
-        "saved_slips": saved_slips,
-        "combo_tracking_summary": tracking_summary,
-        "status_filter": status_filter,
-        "status_options": [
-            {"key": "all", "label": "All"},
-            {"key": "won", "label": "Won"},
-            {"key": "active", "label": "Active"},
-            {"key": "lost", "label": "Lost"},
-            {"key": "void", "label": "Refund / Void"},
-            {"key": "pending", "label": "Pending"},
-        ],
-    }
 
 
-@require_GET
-def combo_history_view(request):
-    context = build_combo_history_payload(request.GET.get("status", "all"))
-    selected_code = request.GET.get("competition", "PL")
-    context["league_table"] = get_league_table(selected_code)
-    context["competitions"] = competitions
-    context["selected_competition"] = selected_code
-    return render(request, "predict/combo_history.html", context)
 
 
 def build_combo_signature(combo_rows, size, market_filter, style):
@@ -3125,7 +2947,13 @@ def predictions_view(request):
 
 def _resolve_prediction_date(match_date_str):
     if match_date_str:
-        return match_date_str, MatchPrediction.objects.filter(match_date=match_date_str)
+        try:
+            parsed = parse_date(str(match_date_str).strip())
+        except ValueError:  # well formed but impossible, e.g. 2026-13-45
+            parsed = None
+        if parsed is not None:
+            return parsed.isoformat(), MatchPrediction.objects.filter(match_date=parsed)
+        # Invalid input falls back to the default date instead of a 500.
 
     today = timezone.localdate()
     available_dates = list(
@@ -3361,7 +3189,12 @@ def anytime_scorer_view(request):
 
 
 def match_detail_view(request):
-    match_date = request.GET.get("match_date")
+    try:
+        match_date = parse_date(request.GET.get("match_date") or "")
+    except ValueError:
+        match_date = None
+    if match_date is None:
+        raise Http404("Match prediction not found")
     competition = request.GET.get("competition")
     home_team = request.GET.get("home_team")
     away_team = request.GET.get("away_team")
@@ -3391,19 +3224,6 @@ def match_detail_view(request):
 
 
 # AJAX league table view (unchanged)
-def ajax_league_table(request):
-    comp = request.GET.get("competition", "PL")
-    table = get_league_table(comp)
-    for row in table:
-        team = row.get("team", {})
-        name = team.get("name", "")
-        meta = get_team_metadata(name, comp, provider_crest=team.get("crest"))
-        team["shortName"] = meta.get("shortName") or team.get("shortName") or name
-        team["crest"] = meta.get("crest") or team.get("crest") or static("logos/default.png")
-    html = render_to_string("partials/league_table.html", {"league_table": table})
-    return JsonResponse({"html": html})
-
-
 def team_logos_preview(request):
     """Show logo metadata for one selected competition to keep requests lightweight."""
     selected_code = request.GET.get("league", "").strip().upper()
@@ -3475,10 +3295,20 @@ def match_team_logo(team_name, competition_code=None, provider_crest=None):
 
 
 def flatten_competitions(comp_dict):
-    return {code: name for region in comp_dict.values() for code, name in region.items()}
+    """{code: name} from either a flat mapping or one grouped by region."""
+    flat = {}
+    for key, value in comp_dict.items():
+        if isinstance(value, dict):
+            flat.update(value)
+        else:
+            flat[key] = value
+    return flat
 
 
 def league_table_view(request, competition_code):
+    # Unknown codes would otherwise reach the provider on every request.
+    if competition_code not in flatten_competitions(COMPETITIONS):
+        raise Http404("Unknown competition")
     table = get_league_table(competition_code)
     for team in table:
         team_obj = team["team"]
@@ -3493,12 +3323,15 @@ def league_table_view(request, competition_code):
         "table": table,
         "competition_code": competition_code,
         "competition_name": competition_name,
-        "competitions_grouped": COMPETITIONS,  # For dropdown with regions
+        # COMPETITIONS is a flat {code: name} map; the dropdown expects groups.
+        "competitions_grouped": {
+            "Competitions": dict(sorted(flatten_competitions(COMPETITIONS).items(), key=lambda item: item[1])),
+        },
         "competition_logo": resolve_competition_logo(competition_code)
     })
 
 
-@login_required
+@staff_required
 @require_POST
 def refresh_league_table_cache(request):
     comp = request.POST.get("competition")
@@ -3551,12 +3384,6 @@ def actual_results_view(request):
     })
 
 
-def refresh_top_picks(request):
-    for variant in ("1", "2", "3", "4", "5", "6", "7"):
-        limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
-        top_predictions = get_top_predictions_for_variant(limit=limit, variant=variant)
-        store_top_pick_for_date(top_predictions, variant=variant)
-    return redirect("top-picks_view")
 
 
 def export_top_picks(request, format):
@@ -4003,89 +3830,8 @@ def export_market_picks(request, format):
     return HttpResponse("Invalid format", status=400)
 
 
-def export_combo_history(request, format):
-    context = build_combo_history_payload(request.GET.get("status", "all"))
-    saved_slips = context["saved_slips"]
-    status_filter = context["status_filter"]
-
-    if format == "csv":
-        response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f'attachment; filename="combo_history_{status_filter}.csv"'
-        writer = csv.writer(response)
-        writer.writerow(["Name", "Status", "Style", "Legs", "Market", "Avg Confidence", "Priced Legs", "Combined Odds", "Saved At"])
-        for slip in saved_slips:
-            writer.writerow([
-                slip["name"],
-                slip["slip_status_label"],
-                slip["style"],
-                slip["size"],
-                slip["market_filter"],
-                round(float(slip["average_confidence"] or 0), 1),
-                slip["priced_legs"],
-                "" if slip["combined_odds"] is None else slip["combined_odds"],
-                slip["created_at"].strftime("%Y-%m-%d %H:%M"),
-            ])
-        return response
-
-    if format == "pdf":
-        response = HttpResponse(content_type="application/pdf")
-        response["Content-Disposition"] = f'attachment; filename="combo_history_{status_filter}.pdf"'
-        import io
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.lib.units import mm
-        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm)
-        styles = getSampleStyleSheet()
-        story = [Paragraph(f"Combo History - {status_filter.title()}", styles["Heading2"]), Spacer(1, 6 * mm)]
-        table_data = [["Name", "Status", "Style", "Legs", "Market", "Avg Conf", "Priced", "Odds", "Saved"]]
-        for slip in saved_slips:
-            table_data.append([
-                slip["name"],
-                slip["slip_status_label"],
-                slip["style"],
-                str(slip["size"]),
-                slip["market_filter"],
-                f"{float(slip['average_confidence'] or 0):.1f}%",
-                str(slip["priced_legs"]),
-                "-" if slip["combined_odds"] is None else f"{float(slip['combined_odds']):.2f}",
-                slip["created_at"].strftime("%Y-%m-%d %H:%M"),
-            ])
-        table = Table(table_data, repeatRows=1, colWidths=[52 * mm, 26 * mm, 20 * mm, 14 * mm, 36 * mm, 20 * mm, 18 * mm, 18 * mm, 30 * mm])
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF0FF")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
-            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#D6DCE8")),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-            ("FONTSIZE", (0, 0), (-1, -1), 8),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        story.append(table)
-        doc.build(story)
-        response.write(buffer.getvalue())
-        return response
-
-    return HttpResponse("Invalid format", status=400)
 
 
-def backfill_viewids():
-    matches = MatchPrediction.objects.all()
-    for match in matches:
-        if not getattr(match, "match_id", None):
-            composite_id = f"{match.home_team}-{match.away_team}-{match.match_date}"
-            # try to save to field name available (match.match_id or match.matchid)
-            if hasattr(match, "match_id"):
-                match.match_id = composite_id
-            elif hasattr(match, "matchid"):
-                match.matchid = composite_id
-            match.save()
-    logger.info("Backfilling complete.")
 
 
 
@@ -4114,4 +3860,6 @@ def api_top_picks(request):
 def league_table_api(request, competition_code):
     """Returns raw standings table — thin wrapper over shared get_league_table."""
     from predict.utils import get_league_table
+    if competition_code not in flatten_competitions(COMPETITIONS):
+        return JsonResponse({"detail": "Unknown competition.", "table": []}, status=404)
     return JsonResponse({"table": get_league_table(competition_code)})

@@ -33,6 +33,32 @@ from .utils import (
 competitions = COMPETITIONS
 
 
+_BAD_DATE = {"detail": "Date must use YYYY-MM-DD format."}
+
+
+def _date_param(request, default_today=True):
+    """Parse ?date=. Returns (date or None, error Response or None)."""
+    raw = (request.GET.get("date") or "").strip()
+    if not raw:
+        return (timezone.localdate() if default_today else None), None
+    try:
+        parsed = parse_date(raw)
+    except ValueError:  # well formed but impossible, e.g. 2026-13-45
+        parsed = None
+    if parsed is None:
+        return None, Response(_BAD_DATE, status=status.HTTP_400_BAD_REQUEST)
+    return parsed, None
+
+
+def _int_param(request, name, default, minimum, maximum):
+    """Parse an integer query param, falling back to the default when invalid."""
+    try:
+        value = int(request.GET.get(name, default))
+    except (TypeError, ValueError):
+        value = default
+    return min(maximum, max(minimum, value))
+
+
 def _team_logo(team_name, competition_code, metadata=None):
     """Resolve club badge first, provider badge second, country flag last."""
     metadata = metadata or {}
@@ -205,10 +231,13 @@ def api_predictions_v1(request):
     GET /api/v1/predictions/
     Params: date (YYYY-MM-DD), competition (code), page, page_size
     """
-    date_str = request.GET.get("date") or timezone.localdate().isoformat()
+    selected_date, error = _date_param(request)
+    if error:
+        return error
+    date_str = selected_date.isoformat()
     competition = request.GET.get("competition")
-    page = max(1, int(request.GET.get("page", 1)))
-    page_size = min(50, max(5, int(request.GET.get("page_size", 20))))
+    page = _int_param(request, "page", 1, 1, 10_000)
+    page_size = _int_param(request, "page_size", 20, 5, 50)
 
     qs = (MatchPrediction.objects
           .filter(match_date=date_str)
@@ -258,16 +287,9 @@ def api_top_picks_v1(request):
     GET /api/v1/top-picks/
     Params: date (YYYY-MM-DD), variant (1-4)
     """
-    date_value = request.GET.get("date")
-    try:
-        selected_date = parse_date(date_value) if date_value else timezone.localdate()
-    except ValueError:  # well formed but impossible, e.g. 2026-13-45
-        selected_date = None
-    if selected_date is None:
-        return Response(
-            {"detail": "Date must use YYYY-MM-DD format."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    selected_date, error = _date_param(request)
+    if error:
+        return error
     date_str = selected_date.isoformat()
     variant = request.GET.get("variant", "1")
 
@@ -426,7 +448,10 @@ def api_combo_slips(request):
     GET /api/v1/combo/
     Params: date (YYYY-MM-DD)
     """
-    date_str = request.GET.get("date") or timezone.localdate().isoformat()
+    selected_date, error = _date_param(request)
+    if error:
+        return error
+    date_str = selected_date.isoformat()
     slips = ComboSlip.objects.filter(legs__match_date=date_str).distinct().order_by("-created_at")[:20]
 
     data = []
@@ -471,7 +496,10 @@ def api_won_slips(request):
     GET /api/v1/won-slips/
     Params: date (YYYY-MM-DD), variant (1-4)
     """
-    date_str = request.GET.get("date") or timezone.localdate().isoformat()
+    selected_date, error = _date_param(request)
+    if error:
+        return error
+    date_str = selected_date.isoformat()
     variant = request.GET.get("variant")
 
     qs = TopPick.objects.filter(match_date=date_str, is_correct=True).order_by("-confidence")
@@ -508,7 +536,12 @@ def api_league_table_v1(request):
     GET /api/v1/league-table/
     Params: competition (code, default PL)
     """
-    competition_code = request.GET.get("competition", "PL")
+    competition_code = (request.GET.get("competition") or "PL").strip().upper()
+    if competition_code not in competitions:
+        return Response(
+            {"detail": "A valid competition code is required.", "table": []},
+            status=status.HTTP_404_NOT_FOUND,
+        )
     table = get_league_table(competition_code)
     return Response({
         "competition": competition_code,

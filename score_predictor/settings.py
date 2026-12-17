@@ -125,6 +125,7 @@ MIDDLEWARE = [
 
 CACHE_MIDDLEWARE_SECONDS = 300      # cache pages for 5 minutes
 CACHE_MIDDLEWARE_KEY_PREFIX = "ixtips"
+CACHE_MIDDLEWARE_ALIAS = "pages"
 
 # Opt-in request telemetry. Enable with IXTIPS_PERF_LOGGING=1; no SQL text is logged.
 PERF_LOGGING_ENABLED = os.environ.get("IXTIPS_PERF_LOGGING", "0").strip().lower() in {"1", "true", "yes", "on"}
@@ -218,8 +219,17 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.db.DatabaseCache",
         "LOCATION": "ix_tips_cache",
-        # High limit so page-cache keys don't evict training-data entries
-        "OPTIONS": {"MAX_ENTRIES": 10000, "CULL_FREQUENCY": 4},
+        # Data only (training data, Elo, standings, metadata). Pages and API
+        # throttle counters live in "pages", so their churn can no longer push
+        # this table past MAX_ENTRIES and cull expensive entries at random.
+        "OPTIONS": {"MAX_ENTRIES": 20000, "CULL_FREQUENCY": 4},
+    },
+    # Rendered pages and throttle counters: cheap to rebuild, safe to cull.
+    # Its table is created by migration 0030, so deploys need no extra step.
+    "pages": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "ix_tips_page_cache",
+        "OPTIONS": {"MAX_ENTRIES": 5000, "CULL_FREQUENCY": 3},
     },
     # File-based — large ML model bundles (sklearn models are big)
     "model_cache": {
@@ -241,6 +251,16 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": (
         "rest_framework.renderers.JSONRenderer",
     ),
+    # Generous per-client limits for the public API; counters use the
+    # "pages" cache (see predict/throttles.py).
+    "DEFAULT_THROTTLE_CLASSES": (
+        "predict.throttles.AnonBurstThrottle",
+        "predict.throttles.UserBurstThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {"anon": "120/min", "user": "300/min"},
+    # nginx is the one proxy in front of gunicorn and appends the client
+    # address to X-Forwarded-For; without this every client shares one IP.
+    "NUM_PROXIES": 1,
 }
 
 SIMPLE_JWT = {
