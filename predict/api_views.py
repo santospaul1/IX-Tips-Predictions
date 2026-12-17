@@ -7,6 +7,7 @@ from rest_framework.decorators import api_view, permission_classes, authenticati
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
+from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -22,6 +23,7 @@ from .views import (
     normalize_display_competition_name,
     get_cached_kickoff_time,
 )
+from .team_names import canonical_team_key
 from .utils import (
     dedupe_fixture_rows,
     scoreline_predictions,
@@ -256,36 +258,56 @@ def api_top_picks_v1(request):
     GET /api/v1/top-picks/
     Params: date (YYYY-MM-DD), variant (1-4)
     """
-    date_str = request.GET.get("date") or timezone.localdate().isoformat()
+    date_value = request.GET.get("date")
+    try:
+        selected_date = parse_date(date_value) if date_value else timezone.localdate()
+    except ValueError:  # well formed but impossible, e.g. 2026-13-45
+        selected_date = None
+    if selected_date is None:
+        return Response(
+            {"detail": "Date must use YYYY-MM-DD format."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    date_str = selected_date.isoformat()
     variant = request.GET.get("variant", "1")
 
-    picks_qs = TopPick.objects.filter(match_date=date_str, variant=variant).order_by("-confidence")
+    picks_qs = TopPick.objects.filter(match_date=selected_date, variant=variant).order_by("-confidence")
     picks = list(picks_qs)
 
-    # Batch-resolve: one query for scores, one pass for team metadata.
-    match_scores = {}
-    for mp in MatchPrediction.objects.filter(match_date=date_str).values(
-        "home_team", "away_team", "actual_home_goals", "actual_away_goals"
-    ):
-        if mp["actual_home_goals"] is not None and mp["actual_away_goals"] is not None:
-            match_scores[(mp["home_team"], mp["away_team"])] = (
-                f"{mp['actual_home_goals']}-{mp['actual_away_goals']}"
-            )
+    # TopPick stores no competition: take it, and the final score, from the
+    # stored prediction for the same fixture (matched across name aliases).
+    predictions_by_fixture = {}
+    for mp in MatchPrediction.objects.filter(match_date=selected_date).order_by("pk"):
+        predictions_by_fixture.setdefault(
+            (canonical_team_key(mp.home_team), canonical_team_key(mp.away_team)), mp,
+        )
 
-    team_names = {p.home_team for p in picks} | {p.away_team for p in picks}
-    team_meta = {name: get_team_metadata(name) for name in team_names}
-
+    team_meta = {}
     data = []
     for p in picks:
-        meta_home = team_meta.get(p.home_team, {"shortName": p.home_team})
-        meta_away = team_meta.get(p.away_team, {"shortName": p.away_team})
-        actual_score = match_scores.get((p.home_team, p.away_team))
+        prediction = predictions_by_fixture.get(
+            (canonical_team_key(p.home_team), canonical_team_key(p.away_team))
+        )
+        competition_code = prediction.competition if prediction else None
+        for name in (p.home_team, p.away_team):
+            if (name, competition_code) not in team_meta:
+                team_meta[(name, competition_code)] = get_team_metadata(name, competition_code) or {}
+        meta_home = team_meta[(p.home_team, competition_code)]
+        meta_away = team_meta[(p.away_team, competition_code)]
+        actual_score = (
+            f"{prediction.actual_home_goals}-{prediction.actual_away_goals}"
+            if prediction is not None
+            and prediction.actual_home_goals is not None
+            and prediction.actual_away_goals is not None
+            else None
+        )
         data.append({
             "match_date": str(p.match_date),
+            "competition_code": competition_code,
             "home_team": normalize_display_team_name(meta_home.get("shortName"), fallback=p.home_team),
             "away_team": normalize_display_team_name(meta_away.get("shortName"), fallback=p.away_team),
-            "home_logo": _team_logo(p.home_team, p.competition, meta_home),
-            "away_logo": _team_logo(p.away_team, p.competition, meta_away),
+            "home_logo": _team_logo(p.home_team, competition_code, meta_home),
+            "away_logo": _team_logo(p.away_team, competition_code, meta_away),
             "tip": p.tip,
             "confidence": p.confidence,
             "odds": p.odds,

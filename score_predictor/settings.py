@@ -172,7 +172,15 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+# Django 5.1+ ignores STATICFILES_STORAGE; STORAGES is the only setting read.
+# Hashed, compressed files are produced by `collectstatic` in the Docker build,
+# so every deploy serves the current CSS/JS and browsers never keep old copies.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    # A missing or uncollected file falls back to its plain URL instead of
+    # raising an error that would turn the whole page into a 500.
+    "staticfiles": {"BACKEND": "predict.storage.ForgivingManifestStaticFilesStorage"},
+}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -230,9 +238,11 @@ SIMPLE_JWT = {
 
 # ── Auth redirects ────────────────────────────────────────────────────────────
 
-LOGIN_URL = "/login/"
+# The staff login page is served at /ceologin/; there is no /login/ route, so
+# pointing here at /login/ sent every protected page to a 404.
+LOGIN_URL = "ceologin"
 LOGIN_REDIRECT_URL = "/admin-dashboard/"
-LOGOUT_REDIRECT_URL = "/login/"
+LOGOUT_REDIRECT_URL = "ceologin"
 
 # ── HTTPS security (production only) ─────────────────────────────────────────
 

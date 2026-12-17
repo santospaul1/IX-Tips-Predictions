@@ -681,7 +681,10 @@ button, input, select, textarea { font: inherit; }
 .view-summary-label,
 .ix-overview-label { letter-spacing: .07em; }
 .view-summary-value { font-family: var(--ix-display); font-size: 1.35rem; letter-spacing: -.04em; }
-.top-picks-table-container,
+/* Top Picks keeps a sticky header: do not make its container a scroll box
+   on desktop (overflow: clip rounds corners without breaking sticky). */
+.top-picks-table-container { overflow: hidden; overflow: clip; box-shadow: none; }
+@media (max-width: 768px) { .top-picks-table-container { overflow: auto; } }
 .market-table-wrap { overflow: auto; box-shadow: none; }
 .top-picks-table,
 .market-table { font-size: .78rem; }
@@ -1086,7 +1089,8 @@ body.dark .ix-content .result-pill{background:#283b22!important;border-color:#40
 .ix-md-center .toolbar,.ix-md-center .group-row,.ix-md-center .view-row,.ix-md-center .toggle-row,.ix-md-center .scope-row,.ix-md-center .active-chip-row{gap:8px}
 .ix-md-center button,.ix-md-center .toolbar-button,.ix-md-center .header-button,.ix-md-center .header-link,.ix-md-center .pill-link,.ix-md-center .group-pill,.ix-md-center .scope-pill,.ix-md-center .view-pill,.ix-md-center .toggle-pill,.ix-md-center .header-actions a{border-radius:11px}
 .ix-md-center input,.ix-md-center select,.ix-md-center textarea,.ix-md-center .form-select,.ix-md-center .select-input,.ix-md-center .control-select,.ix-md-center .save-input{border:1px solid #dce5d9!important;border-radius:12px!important;min-height:42px;background:#f8faf7!important;color:#243025!important;padding:9px 12px}
-.ix-md-center .top-picks-table-container{overflow:auto}
+.ix-md-center .top-picks-table-container{overflow:hidden;overflow:clip}
+@media(max-width:768px){.ix-md-center .top-picks-table-container{overflow:auto}}
 .ix-md-center .top-picks-table th{background:#f1f5ef!important;color:#718071!important;font-size:11px;text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid #e3e9e1}
 .ix-md-center .top-picks-table td{border-color:#edf0eb!important;padding:12px}
 .ix-md-center table.table{color:inherit}

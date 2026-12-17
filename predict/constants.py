@@ -589,9 +589,19 @@ def _is_country_flag_url(url):
     return str(url or "").startswith("https://flagcdn.com/")
 
 
+def _store_team_metadata(key, stored_meta, meta):
+    # Every page asks for team metadata many times; with the database cache an
+    # unconditional write per call made pages such as Won Slips time out.
+    if meta != stored_meta:
+        cache.set(key, meta, timeout=TEAM_METADATA_CACHE_TIMEOUT)
+
+
 def get_team_metadata(name, competition_code=None, provider_crest=None):
     key = team_meta_cache_key(name)
-    meta = cache.get(key, {"shortName": name, "crest": "", "competition": competition_code})
+    stored_meta = cache.get(key)
+    meta = stored_meta if stored_meta is not None else {
+        "shortName": name, "crest": "", "competition": competition_code,
+    }
     fallback_competition = competition_code or meta.get("competition")
 
     # Provider badges may arrive with standings/fixture payloads rather than
@@ -626,7 +636,7 @@ def get_team_metadata(name, competition_code=None, provider_crest=None):
             "crest": team_logo,
             "logo_source": "football-logos.cc",
         }
-        cache.set(key, meta, timeout=TEAM_METADATA_CACHE_TIMEOUT)
+        _store_team_metadata(key, stored_meta, meta)
         return meta
 
     # Provider badge is the second choice. Never mistake a cached flag for one.
@@ -639,7 +649,7 @@ def get_team_metadata(name, competition_code=None, provider_crest=None):
                 None, "competition-country-flag", "football-logos.cc"
             ) else "provider",
         }
-        cache.set(key, meta, timeout=TEAM_METADATA_CACHE_TIMEOUT)
+        _store_team_metadata(key, stored_meta, meta)
         return meta
 
     # Country flag is strictly the final fallback when no club badge exists.
@@ -650,5 +660,5 @@ def get_team_metadata(name, competition_code=None, provider_crest=None):
             "crest": flag,
             "logo_source": "competition-country-flag",
         }
-        cache.set(key, meta, timeout=TEAM_METADATA_CACHE_TIMEOUT)
+        _store_team_metadata(key, stored_meta, meta)
     return meta

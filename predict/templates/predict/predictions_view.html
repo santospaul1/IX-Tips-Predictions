@@ -92,6 +92,7 @@
   width: 100%;
   border-radius: 18px;
   overflow: hidden;
+  overflow: clip;
   box-shadow: 0 12px 28px var(--shadow);
   background-color: var(--card-bg);
   margin-bottom: 20px;
@@ -304,6 +305,13 @@
   .confidence-text { font-size: 0.65em; }
 }
 
+/* Sticky headers stick to the nearest ancestor with overflow set. Keep the
+   wrappers below non-scrolling on desktop (overflow: clip still rounds
+   corners) so headers stick under the site header instead of being pushed
+   down onto the first rows. Phones scroll sideways and drop sticky. */
+.sticky-table-scroll{overflow:visible}
+@media(max-width:768px){.sticky-table-scroll{overflow-x:auto}}
+
 /* Match Predictions UI refinement */
 .page-header{align-items:center!important}
 #filter-form{display:flex;align-items:center;gap:10px;padding:10px;background:var(--card-bg);border:1px solid var(--border-color);border-radius:16px;box-shadow:0 2px 8px var(--shadow)}
@@ -383,7 +391,7 @@ body.dark .ix-overview-card{background:var(--card-bg)!important}
   </div>
   <p class="ix-overview-note">Model-generated estimates for information only. Review each match before making decisions.</p>
 </section>
-<div style="overflow-x:auto;">
+<div class="sticky-table-scroll">
 <div class="predictions-grid">
   <div class="grid-header">
     <div class="grid-col">Time</div>

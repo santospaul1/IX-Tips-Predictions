@@ -16,15 +16,17 @@ from urllib.parse import quote, urlencode
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 from django.contrib import messages
 from django.core.cache import cache
 from django.templatetags.static import static
 from django.contrib.auth.decorators import login_required
+from functools import wraps
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 from django.utils import timezone
+from django.db.models import Count, F, Q
 
 logger = logging.getLogger(__name__)
 
@@ -721,6 +723,22 @@ def fetch_actual_results(competition_code, match_date):
 # -------------------------
 # LIVE PREDICTIONS (updated to include odds)
 # -------------------------
+def staff_required(view_func):
+    """Login first (redirects to the staff login page), then require is_staff.
+
+    For endpoints that call external providers, train models or rewrite
+    stored picks: anonymous visitors must not be able to trigger that work.
+    """
+    @login_required
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_staff:
+            return HttpResponseForbidden("Staff access is required.")
+        return view_func(request, *args, **kwargs)
+    return wrapper
+
+
+@staff_required
 def live_predictions_by_date(request):
     predictions = []
     message = ""
@@ -877,10 +895,11 @@ def top_picks_view(request):
     variant = variant if variant in {"1", "2", "3", "4", "5", "6", "7"} else "1"
 
     today = timezone.localdate()
+    # Sure 1/2, 12, GG and Over 2.5 are stored per match date and can be
+    # browsed by date; Running Bet/Mshipi are accumulator batches.
+    per_date_variant = variant in {"1", "2", "5", "6", "7"}
 
-    if variant in {"5", "6", "7"} and not show_past:
-        match_date = today
-    elif match_date_str:
+    if match_date_str and per_date_variant:
         try:
             match_date = date.fromisoformat(match_date_str)
         except ValueError:
@@ -901,10 +920,8 @@ def top_picks_view(request):
             picks_qs = TopPick.objects.filter(variant=variant, match_date__lt=today).order_by("-match_date")
     elif variant in {"3", "4"}:
         picks_qs = TopPick.objects.filter(slip_batch=active_batch).order_by("-confidence", "match_date") if active_batch else TopPick.objects.none()
-    elif variant in {"5", "6", "7"}:
-        picks_qs = TopPick.objects.filter(variant=variant, match_date=today).order_by("-confidence")
     else:
-        picks_qs = TopPick.objects.filter(match_date=match_date, variant=variant)
+        picks_qs = TopPick.objects.filter(match_date=match_date, variant=variant).order_by("-confidence")
 
     pick_keys = list(
         picks_qs.values(
@@ -916,7 +933,7 @@ def top_picks_view(request):
     source = "cached"
     prediction_count_for_date = 0
     if not show_past and match_date:
-        if variant in {"3", "4", "5", "6", "7"}:
+        if not per_date_variant:
             prediction_count_for_date = MatchPrediction.objects.filter(match_date=today).exclude(status="FINISHED").count()
         else:
             prediction_count_for_date = MatchPrediction.objects.filter(match_date=match_date).count()
@@ -925,7 +942,7 @@ def top_picks_view(request):
         and prediction_count_for_date > 0
         and not pick_keys
         and (
-            (variant in {"3", "4", "5", "6", "7"} and True)
+            not per_date_variant
             or match_date >= today
         )
     )
@@ -933,7 +950,7 @@ def top_picks_view(request):
     if not pick_keys and can_generate_top_picks:
         generation_limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
         predictions_by_date = get_top_predictions_for_variant(limit=generation_limit, variant=variant)
-        if variant in {"3", "4", "5", "6", "7"}:
+        if not per_date_variant:
             store_top_pick_for_date(predictions_by_date, variant=variant)
         else:
             target_key = match_date.strftime("%Y-%m-%d")
@@ -942,10 +959,8 @@ def top_picks_view(request):
         if variant in {"3", "4"}:
             active_batch = SlipBatch.objects.filter(variant=variant, status="ACTIVE").order_by("-created_at").first()
             picks_qs = TopPick.objects.filter(slip_batch=active_batch).order_by("-confidence", "match_date") if active_batch else TopPick.objects.none()
-        elif variant in {"5", "6", "7"}:
-            picks_qs = TopPick.objects.filter(variant=variant, match_date=today).order_by("-confidence")
         else:
-            picks_qs = TopPick.objects.filter(match_date=match_date, variant=variant)
+            picks_qs = TopPick.objects.filter(match_date=match_date, variant=variant).order_by("-confidence")
         pick_keys = list(
             picks_qs.values(
                 "home_team",
@@ -1662,6 +1677,7 @@ def generate_all_combo_slips_view(request):
     return redirect(reverse("combo_builder"))
 
 
+@staff_required
 @require_POST
 def regenerate_top_picks(request):
     match_date_str = request.POST.get("match_date")
@@ -2389,39 +2405,65 @@ def build_top_pick_slip_summary():
 
 
 def build_won_slip_groups(selected_variant=None):
-    cache_key = f"won_slips:groups:v2:{selected_variant or 'all'}"
+    cache_key = f"won_slips:groups:v3:{selected_variant or 'all'}"
     cached_groups = cache.get(cache_key)
     if cached_groups is not None:
         return cached_groups
 
-    variant_labels = {
-        "1": "Sure 1",
-        "2": "Sure 2",
-        "3": "Running Bet",
-        "4": "Mshipi",
-        "5": "12",
-    }
-    slips = defaultdict(list)
-    qs = TopPick.objects.all().order_by("-match_date", "variant", "home_team")
+    variant_labels = dict(TopPick.VARIANT_CHOICES)
+    base_picks = TopPick.objects.all()
     if selected_variant in variant_labels:
-        qs = qs.filter(variant=selected_variant)
+        base_picks = base_picks.filter(variant=selected_variant)
 
-    pick_dates = set(qs.values_list("match_date", flat=True))
-    prediction_rows = MatchPrediction.objects.filter(match_date__in=pick_dates)
-    prediction_rows_by_date = _build_prediction_lookup(prediction_rows)
+    # Decide which slips were won inside the database. Only those legs are
+    # loaded and enriched; lost and pending history is never touched.
+    won_slip_keys = {
+        (row["variant"], row["match_date"])
+        for row in base_picks.values("variant", "match_date").annotate(
+            legs=Count("id"),
+            won_legs=Count("id", filter=Q(is_correct=True, actual_tip__isnull=False)),
+        ).filter(legs=F("won_legs"))
+    }
+    if not won_slip_keys:
+        cache.set(cache_key, [], timeout=300)
+        return []
 
+    won_dates = {match_date for _variant, match_date in won_slip_keys}
+    qs = [
+        pick for pick in base_picks.filter(match_date__in=won_dates).order_by("-match_date", "variant", "home_team")
+        if (pick.variant, pick.match_date) in won_slip_keys
+    ]
+
+    # Match each leg to its stored prediction by the app-wide team identity.
+    predictions_by_fixture = {}
+    for prediction_row in MatchPrediction.objects.filter(match_date__in=won_dates).order_by("pk"):
+        predictions_by_fixture.setdefault((
+            prediction_row.match_date,
+            normalize_team_lookup_key(prediction_row.home_team),
+            normalize_team_lookup_key(prediction_row.away_team),
+        ), prediction_row)
+
+    metadata_cache = {}
+
+    def team_meta(name, competition_code):
+        key = (name, competition_code)
+        if key not in metadata_cache:
+            metadata_cache[key] = get_team_metadata(name, competition_code) or {}
+        return metadata_cache[key]
+
+    slips = defaultdict(list)
     for pick in qs:
-        matched_prediction = _match_prediction_from_lookup(
-            prediction_rows_by_date,
+        matched_prediction = predictions_by_fixture.get((
             pick.match_date,
-            pick.home_team,
-            pick.away_team,
-        )
+            normalize_team_lookup_key(pick.home_team),
+            normalize_team_lookup_key(pick.away_team),
+        ))
         pick.actual_score = None
+        competition_code = matched_prediction.competition if matched_prediction else None
         metadata_home_name = matched_prediction.home_team if matched_prediction else pick.home_team
         metadata_away_name = matched_prediction.away_team if matched_prediction else pick.away_team
-        meta_home = get_team_metadata(metadata_home_name, matched_prediction.competition if matched_prediction else pick.competition)
-        meta_away = get_team_metadata(metadata_away_name, matched_prediction.competition if matched_prediction else pick.competition)
+        meta_home = team_meta(metadata_home_name, competition_code)
+        meta_away = team_meta(metadata_away_name, competition_code)
         pick.display_home_team = normalize_display_team_name(
             meta_home.get("shortName"),
             fallback=pick.home_team,
@@ -3628,7 +3670,7 @@ def export_top_picks(request, format):
             .order_by("-confidence", "match_date")[:20]
         )
     elif variant in {"5", "6", "7"}:
-        picks = list(TopPick.objects.filter(variant=variant, match_date=timezone.localdate()).order_by("-confidence")[:12])
+        picks = list(TopPick.objects.filter(variant=variant, match_date=match_date).order_by("-confidence")[:12])
     else:
         picks = list(TopPick.objects.filter(match_date=match_date, variant=variant))
 

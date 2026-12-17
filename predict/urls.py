@@ -39,7 +39,7 @@ urlpatterns = [
     path("clear-cache/", views.clear_cache_now, name="clear_cache_now"),
     path("refresh-league-table/", views.refresh_league_table_cache, name="refresh_league_table"),
     path("ceologin/", LoginView.as_view(template_name="predict/login.html"), name="ceologin"),
-    path("logout/", LogoutView.as_view(next_page="login"), name="logout"),
+    path("logout/", LogoutView.as_view(next_page="ceologin"), name="logout"),
     path("admin-dashboard/", views.admin_task_dashboard, name="admin-dashboard"),
     path("team_logos/", views.team_logos_preview, name="team_logos"),
     path("elo-rankings/", views.elo_rankings, name="elo_rankings"),
