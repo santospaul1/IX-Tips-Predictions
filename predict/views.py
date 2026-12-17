@@ -41,6 +41,7 @@ from .constants import (
     ODDS_API_KEY as SETTINGS_ODDS_API_KEY, country_flag_url, get_team_metadata,
     get_football_team_logo_url, get_football_competition_logo_url,
 )
+from .grading import VOID_TIPS, grade_tip, slip_outcome
 from .utils import (
     _market_odds_value,
     dedupe_fixture_rows,
@@ -1416,57 +1417,13 @@ def build_market_pick_rows(group_key=None, market_name=None, scope_key=None, sor
         is_correct = None
         actual_score = None
         if prediction.actual_home_goals is not None and prediction.actual_away_goals is not None:
-            home_g = prediction.actual_home_goals
-            away_g = prediction.actual_away_goals
-            ht_home_g = prediction.actual_ht_home_goals
-            ht_away_g = prediction.actual_ht_away_goals
-            actual_score = f"{home_g} - {away_g}"
-            result_tip = "1" if home_g > away_g else "2" if home_g < away_g else "X"
-            gg = home_g >= 1 and away_g >= 1
-            over_2_5 = (home_g + away_g) > 2.5
-            under_2_5 = not over_2_5
-            nogg = not gg
-            any_team_over_1_5 = max(home_g, away_g) >= 2
-            home_team_over_1_0 = home_g >= 2
-            away_team_over_1_0 = away_g >= 2
-            home_team_over_1_0_push = home_g == 1
-            away_team_over_1_0_push = away_g == 1
-            home_second_half = (home_g - ht_home_g) if ht_home_g is not None else None
-            away_second_half = (away_g - ht_away_g) if ht_away_g is not None else None
-            home_win_either_half = (
-                (ht_home_g is not None and ht_away_g is not None and ht_home_g > ht_away_g)
-                or (home_second_half is not None and away_second_half is not None and home_second_half > away_second_half)
+            actual_score = f"{prediction.actual_home_goals} - {prediction.actual_away_goals}"
+            actual_tip, is_correct = grade_tip(
+                selected_market,
+                prediction.actual_home_goals, prediction.actual_away_goals,
+                prediction.actual_ht_home_goals, prediction.actual_ht_away_goals,
+                match_date=prediction.match_date, today=today,
             )
-            away_win_either_half = (
-                (ht_home_g is not None and ht_away_g is not None and ht_away_g > ht_home_g)
-                or (home_second_half is not None and away_second_half is not None and away_second_half > home_second_half)
-            )
-
-            if selected_market == "GG" and gg:
-                actual_tip = "GG"
-            elif selected_market == "NG" and nogg:
-                actual_tip = "NG"
-            elif selected_market == "Over 2.5" and over_2_5:
-                actual_tip = "Over 2.5"
-            elif selected_market == "Under 2.5" and under_2_5:
-                actual_tip = "Under 2.5"
-            elif selected_market == "Any Team Over 1.5" and any_team_over_1_5:
-                actual_tip = "Any Team Over 1.5"
-            elif selected_market == "Home Win Either Half" and home_win_either_half:
-                actual_tip = "Home Win Either Half"
-            elif selected_market == "Away Win Either Half" and away_win_either_half:
-                actual_tip = "Away Win Either Half"
-            elif selected_market == "Home Team Over 1.0" and home_team_over_1_0:
-                actual_tip = "Home Team Over 1.0"
-            elif selected_market == "Away Team Over 1.0" and away_team_over_1_0:
-                actual_tip = "Away Team Over 1.0"
-            elif selected_market == "Home Team Over 1.0" and home_team_over_1_0_push:
-                actual_tip = "Refund"
-            elif selected_market == "Away Team Over 1.0" and away_team_over_1_0_push:
-                actual_tip = "Refund"
-            else:
-                actual_tip = result_tip
-            is_correct = None if actual_tip == "Refund" else (selected_market == actual_tip)
 
         meta_home = get_team_metadata(prediction.home_team, prediction.competition)
         meta_away = get_team_metadata(prediction.away_team, prediction.competition)
@@ -2394,9 +2351,10 @@ def build_top_pick_slip_summary():
         if variant not in summary:
             continue
         summary[variant]["total"] += 1
-        if all(row.get("actual_tip") is not None for row in rows):
+        outcome = slip_outcome((row.get("actual_tip"), row.get("is_correct")) for row in rows)
+        if outcome != "pending":
             summary[variant]["settled"] += 1
-            if all(bool(row.get("is_correct")) for row in rows):
+            if outcome == "won":
                 summary[variant]["won"] += 1
 
     result = [summary[key] for key in ("1", "2", "3", "4")]
@@ -2415,14 +2373,17 @@ def build_won_slip_groups(selected_variant=None):
     if selected_variant in variant_labels:
         base_picks = base_picks.filter(variant=selected_variant)
 
-    # Decide which slips were won inside the database. Only those legs are
-    # loaded and enriched; lost and pending history is never touched.
+    # Decide which slips were won inside the database (same rule as
+    # predict.grading.slip_outcome): every leg settled, none lost and at least
+    # one won; void/refund legs drop out. Only those legs are then loaded.
     won_slip_keys = {
         (row["variant"], row["match_date"])
         for row in base_picks.values("variant", "match_date").annotate(
             legs=Count("id"),
-            won_legs=Count("id", filter=Q(is_correct=True, actual_tip__isnull=False)),
-        ).filter(legs=F("won_legs"))
+            settled_legs=Count("id", filter=Q(actual_tip__isnull=False)),
+            lost_legs=Count("id", filter=Q(is_correct=False)),
+            won_legs=Count("id", filter=Q(is_correct=True)),
+        ).filter(legs=F("settled_legs"), lost_legs=0, won_legs__gte=1)
     }
     if not won_slip_keys:
         cache.set(cache_key, [], timeout=300)
@@ -2486,15 +2447,14 @@ def build_won_slip_groups(selected_variant=None):
     for (variant, match_date), picks in slips.items():
         if not picks:
             continue
-        if not all(p.actual_tip is not None for p in picks):
-            continue
-        if not all(bool(p.is_correct) for p in picks):
+        if slip_outcome((p.actual_tip, p.is_correct) for p in picks) != "won":
             continue
 
         combined_odds = 1.0
         priced_legs = 0
         for pick in picks:
-            if pick.odds:
+            # A void/refunded leg pays back at 1.0 and does not move the odds.
+            if pick.odds and pick.is_correct is True:
                 combined_odds *= float(pick.odds)
                 priced_legs += 1
 
@@ -2687,78 +2647,28 @@ def recent_saved_combo_slips(limit=8):
                 "is_correct": None,
             }
             if matched_prediction and matched_prediction.actual_home_goals is not None and matched_prediction.actual_away_goals is not None:
-                home_g = matched_prediction.actual_home_goals
-                away_g = matched_prediction.actual_away_goals
-                ht_home_g = matched_prediction.actual_ht_home_goals
-                ht_away_g = matched_prediction.actual_ht_away_goals
-                result_tip = "1" if home_g > away_g else "2" if home_g < away_g else "X"
-                gg = home_g >= 1 and away_g >= 1
-                over_2_5 = (home_g + away_g) > 2.5
-                under_2_5 = not over_2_5
-                nogg = not gg
-                any_team_over_1_5 = max(home_g, away_g) >= 2
-                home_team_over_1_0 = home_g >= 2
-                away_team_over_1_0 = away_g >= 2
-                home_team_over_1_0_push = home_g == 1
-                away_team_over_1_0_push = away_g == 1
-                home_second_half = (home_g - ht_home_g) if ht_home_g is not None else None
-                away_second_half = (away_g - ht_away_g) if ht_away_g is not None else None
-                home_win_either_half = (
-                    (ht_home_g is not None and ht_away_g is not None and ht_home_g > ht_away_g)
-                    or (
-                        home_second_half is not None
-                        and away_second_half is not None
-                        and home_second_half > away_second_half
-                    )
+                actual_tip, is_correct = grade_tip(
+                    leg.tip,
+                    matched_prediction.actual_home_goals, matched_prediction.actual_away_goals,
+                    matched_prediction.actual_ht_home_goals, matched_prediction.actual_ht_away_goals,
+                    match_date=matched_prediction.match_date, today=timezone.localdate(),
                 )
-                away_win_either_half = (
-                    (ht_home_g is not None and ht_away_g is not None and ht_away_g > ht_home_g)
-                    or (
-                        home_second_half is not None
-                        and away_second_half is not None
-                        and away_second_half > home_second_half
-                    )
+                leg_state["actual_score"] = (
+                    f"{matched_prediction.actual_home_goals} - {matched_prediction.actual_away_goals}"
                 )
-
-                if leg.tip == "GG" and gg:
-                    actual_tip = "GG"
-                elif leg.tip == "NG" and nogg:
-                    actual_tip = "NG"
-                elif leg.tip == "Over 2.5" and over_2_5:
-                    actual_tip = "Over 2.5"
-                elif leg.tip == "Under 2.5" and under_2_5:
-                    actual_tip = "Under 2.5"
-                elif leg.tip == "Any Team Over 1.5" and any_team_over_1_5:
-                    actual_tip = "Any Team Over 1.5"
-                elif leg.tip == "Home Win Either Half" and home_win_either_half:
-                    actual_tip = "Home Win Either Half"
-                elif leg.tip == "Away Win Either Half" and away_win_either_half:
-                    actual_tip = "Away Win Either Half"
-                elif leg.tip == "Home Team Over 1.0" and home_team_over_1_0:
-                    actual_tip = "Home Team Over 1.0"
-                elif leg.tip == "Away Team Over 1.0" and away_team_over_1_0:
-                    actual_tip = "Away Team Over 1.0"
-                elif leg.tip == "Home Team Over 1.0" and home_team_over_1_0_push:
-                    actual_tip = "Refund"
-                elif leg.tip == "Away Team Over 1.0" and away_team_over_1_0_push:
-                    actual_tip = "Refund"
-                else:
-                    actual_tip = result_tip
-
-                leg_state["actual_score"] = f"{home_g} - {away_g}"
                 leg_state["actual_tip"] = actual_tip
-                leg_state["is_correct"] = None if actual_tip == "Refund" else (leg.tip == actual_tip)
+                leg_state["is_correct"] = is_correct
 
             enriched_legs.append(leg_state)
 
-        settled_legs = [leg for leg in enriched_legs if leg["is_correct"] is not None or leg["actual_tip"] == "Refund"]
+        settled_legs = [leg for leg in enriched_legs if leg["is_correct"] is not None or leg["actual_tip"] in VOID_TIPS]
         has_wrong_leg = any(leg["is_correct"] is False for leg in enriched_legs)
         has_pending_leg = any(
-            leg["is_correct"] is None and leg["actual_tip"] != "Refund"
+            leg["is_correct"] is None and leg["actual_tip"] not in VOID_TIPS
             for leg in enriched_legs
         )
         all_correct = bool(enriched_legs) and all(leg["is_correct"] is True for leg in enriched_legs)
-        has_refund_only_gaps = any(leg["actual_tip"] == "Refund" for leg in enriched_legs)
+        has_refund_only_gaps = any(leg["actual_tip"] in VOID_TIPS for leg in enriched_legs)
 
         if all_correct:
             slip_status = "won"
@@ -4002,8 +3912,8 @@ def export_market_picks(request, format):
         writer = csv.writer(response)
         writer.writerow(["Match Date", "Time", "Competition", "Home", "Away", "Market", "Confidence", "Odds", "Edge", "FT", "Result"])
         for row in rows:
-            if row["actual_tip"] == "Refund":
-                result_state = "Refund"
+            if row["actual_tip"] in VOID_TIPS:
+                result_state = row["actual_tip"]
             elif row["is_correct"] is True:
                 result_state = "Won"
             elif row["is_correct"] is False:
@@ -4048,8 +3958,8 @@ def export_market_picks(request, format):
         ]
         table_data = [["Date", "Time", "Comp", "Fixture", "Market", "Conf", "Odds", "FT", "Result"]]
         for row in rows:
-            if row["actual_tip"] == "Refund":
-                result_state = "Refund"
+            if row["actual_tip"] in VOID_TIPS:
+                result_state = row["actual_tip"]
             elif row["is_correct"] is True:
                 result_state = "Won"
             elif row["is_correct"] is False:

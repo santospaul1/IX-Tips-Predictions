@@ -48,7 +48,7 @@ class MatchPrediction(models.Model):
 
 class SlipBatch(models.Model):
     VARIANT_CHOICES = (("3", "Running Bet"), ("4", "Mshipi"))
-    STATUS_CHOICES = (("ACTIVE", "Active"), ("LOST", "Lost"), ("WON", "Won"))
+    STATUS_CHOICES = (("ACTIVE", "Active"), ("LOST", "Lost"), ("WON", "Won"), ("VOID", "Void"))
 
     variant = models.CharField(max_length=1, choices=VARIANT_CHOICES)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="ACTIVE", db_index=True)

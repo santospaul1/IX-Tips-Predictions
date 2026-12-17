@@ -27,6 +27,7 @@ class Command(BaseCommand):
         "live",         # refresh live status, scores, top picks
         "warmform",     # build model bundles -> populate shared team_profiles (recent form)
         "lfrefresh",    # refresh Live-Football-Data season dumps (once/day, quota-bound)
+        "grade",        # grade every ungraded past Top Pick (one-off backlog catch-up)
     )
 
     def add_arguments(self, parser):
@@ -58,6 +59,10 @@ class Command(BaseCommand):
             self._warm_form()
         elif job == "lfrefresh":
             self._lf_refresh()
+        elif job == "grade":
+            from predict.utils import grade_pending_top_picks
+            graded = grade_pending_top_picks(lookback_days=None)
+            self.stdout.write(f"[run_task] graded {graded} Top Picks")
 
         elapsed = time.time() - started
         self.stdout.write(f"[run_task] finished '{job}' in {elapsed:.1f}s")

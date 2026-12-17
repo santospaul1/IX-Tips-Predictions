@@ -537,7 +537,7 @@ body.dark .settled-text.push { color: #fcd34d; }
             {{ match.competition }}
           </div>
         </div>
-        <div class="market-pill{% if match.actual_tip == 'Refund' %} push{% elif match.is_correct is True %} won{% elif match.is_correct is False %} lost{% endif %}">
+        <div class="market-pill{% if match.actual_tip == 'Refund' or match.actual_tip == 'Void' %} push{% elif match.is_correct is True %} won{% elif match.is_correct is False %} lost{% endif %}">
           {{ match.tip }}
         </div>
       </div>
@@ -575,8 +575,8 @@ body.dark .settled-text.push { color: #fcd34d; }
 
       {% if match.actual_score %}
       <div class="status-line">
-        {% if match.actual_tip == 'Refund' %}
-        Refund
+        {% if match.actual_tip == 'Refund' or match.actual_tip == 'Void' %}
+        {{ match.actual_tip }}
         {% elif match.is_correct is True %}
         Won
         {% elif match.is_correct is False %}
@@ -631,8 +631,8 @@ body.dark .settled-text.push { color: #fcd34d; }
           <td>{% if match.odds is not None %}{{ match.odds|floatformat:2 }}{% else %}-{% endif %}</td>
           <td>{{ match.actual_score|default:"-" }}</td>
           <td>
-            {% if match.actual_tip == "Refund" %}
-            <span class="settled-text push">Refund</span>
+            {% if match.actual_tip == "Refund" or match.actual_tip == "Void" %}
+            <span class="settled-text push">{{ match.actual_tip }}</span>
             {% elif match.is_correct is True %}
             <span class="settled-text won">Won</span>
             {% elif match.is_correct is False %}

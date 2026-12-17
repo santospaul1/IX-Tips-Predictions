@@ -558,7 +558,7 @@ body.dark .top-picks-table-container{box-shadow:none!important}
               {% endif %}
             </td>
             <td style="text-align:center;">
-              <span style="display:inline-flex; align-items:center; justify-content:center; padding:2px 10px; border-radius:9999px; font-weight:600; white-space:nowrap; font-size:0.74rem; {% if not p.actual_tip %}background:var(--info-bg); color:var(--info-text);{% elif p.actual_tip == 'Refund' %}background:var(--warning-bg); color:var(--warning-text);{% elif p.is_correct %}background:var(--success-bg); color:var(--success-text);{% else %}background:var(--error-bg); color:var(--error-text);{% endif %}">
+              <span style="display:inline-flex; align-items:center; justify-content:center; padding:2px 10px; border-radius:9999px; font-weight:600; white-space:nowrap; font-size:0.74rem; {% if not p.actual_tip %}background:var(--info-bg); color:var(--info-text);{% elif p.actual_tip == 'Refund' or p.actual_tip == 'Void' %}background:var(--warning-bg); color:var(--warning-text);{% elif p.is_correct %}background:var(--success-bg); color:var(--success-text);{% else %}background:var(--error-bg); color:var(--error-text);{% endif %}">
                 {{ p.tip }}
               </span>
             </td>

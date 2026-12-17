@@ -303,9 +303,19 @@ def _refresh_live_match_data_impl():
                 competition, match_date,
             )
 
+    # Grade Top Picks from the freshly stored results. Previously picks were
+    # graded only when someone opened that exact Top Picks page and date.
+    graded_picks = 0
+    try:
+        from .utils import grade_pending_top_picks
+        graded_picks = grade_pending_top_picks()
+    except Exception:
+        logger.exception("Top Pick grading failed")
+
     elapsed = round(time.monotonic() - started, 2)
     result = {
         "status_updates": status_updates,
+        "graded_top_picks": graded_picks,
         "date_competition_pairs": len(refresh_pairs),
         "dates_checked": sorted({str(entry["match_date"]) for entry in refresh_pairs}),
         "elapsed_seconds": elapsed,

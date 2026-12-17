@@ -3292,117 +3292,81 @@ def store_top_pick_for_date(predictions_by_date, variant="1"):
     return processed_count
 
 
-def update_actuals_for_top_picks(picks_qs):
+def update_actuals_for_top_picks(picks_qs, today=None):
+    """Grade ungraded TopPicks in picks_qs from stored match results.
+
+    Uses predict.grading so every page grades identically. Picks whose result
+    is not available yet stay ungraded and are retried later.
     """
-    Given a queryset of TopPick, update actual_tip/is_correct using MatchPrediction actual fields.
-    """
+    from .grading import grade_tip, slip_outcome
+
     if TopPick is None:
         return 0
     to_update = list(picks_qs.filter(actual_tip__isnull=True))
     if not to_update:
         return 0
+    today = today or timezone.localdate()
 
-    prediction_rows = MatchPrediction.objects.filter(
+    predictions_by_fixture = {}
+    for prediction_row in MatchPrediction.objects.filter(
         match_date__in=sorted({pick.match_date for pick in to_update})
-    )
-    prediction_rows_by_date = defaultdict(list)
-    for prediction_row in prediction_rows:
-        prediction_rows_by_date[prediction_row.match_date].append((
-            _team_name_aliases(prediction_row.home_team),
-            _team_name_aliases(prediction_row.away_team),
-            prediction_row,
-        ))
+    ).order_by("pk"):
+        predictions_by_fixture.setdefault((
+            prediction_row.match_date,
+            _normalize_team_lookup_value(prediction_row.home_team),
+            _normalize_team_lookup_value(prediction_row.away_team),
+        ), prediction_row)
 
     updated = 0
+    touched_batches = set()
     for pick in to_update:
-        pick_home_aliases = _team_name_aliases(pick.home_team)
-        pick_away_aliases = _team_name_aliases(pick.away_team)
-
-        if not pick_home_aliases or not pick_away_aliases:
-            continue
-
-        # try to match the corresponding MatchPrediction
-        found = None
-        for home_aliases, away_aliases, prediction_row in prediction_rows_by_date.get(pick.match_date, []):
-            if home_aliases & pick_home_aliases and away_aliases & pick_away_aliases:
-                found = prediction_row
-                break
+        found = predictions_by_fixture.get((
+            pick.match_date,
+            _normalize_team_lookup_value(pick.home_team),
+            _normalize_team_lookup_value(pick.away_team),
+        ))
         if not found:
             continue
-        if found.actual_home_goals is None or found.actual_away_goals is None:
+        actual_tip, is_correct = grade_tip(
+            pick.tip,
+            found.actual_home_goals, found.actual_away_goals,
+            found.actual_ht_home_goals, found.actual_ht_away_goals,
+            match_date=pick.match_date, today=today,
+        )
+        if actual_tip is None:
             continue
-        home_g = found.actual_home_goals
-        away_g = found.actual_away_goals
-        ht_home_g = found.actual_ht_home_goals
-        ht_away_g = found.actual_ht_away_goals
-        result_tip = "1" if home_g > away_g else "2" if home_g < away_g else "X"
-        gg = home_g >= 1 and away_g >= 1
-        over_2_5 = (home_g + away_g) > 2.5
-        under_2_5 = not over_2_5
-        nogg = not gg
-        any_team_over_1_5 = max(home_g, away_g) >= 2
-        home_team_over_1_0 = home_g >= 2
-        away_team_over_1_0 = away_g >= 2
-        home_team_over_1_0_push = home_g == 1
-        away_team_over_1_0_push = away_g == 1
-        home_second_half = (home_g - ht_home_g) if ht_home_g is not None else None
-        away_second_half = (away_g - ht_away_g) if ht_away_g is not None else None
-        home_win_either_half = (
-            (ht_home_g is not None and ht_away_g is not None and ht_home_g > ht_away_g)
-            or (
-                home_second_half is not None
-                and away_second_half is not None
-                and home_second_half > away_second_half
-            )
-        )
-        away_win_either_half = (
-            (ht_home_g is not None and ht_away_g is not None and ht_away_g > ht_home_g)
-            or (
-                home_second_half is not None
-                and away_second_half is not None
-                and away_second_half > home_second_half
-            )
-        )
-        if pick.tip == "GG" and gg:
-            actual_tip = "GG"
-        elif pick.tip == "NG" and nogg:
-            actual_tip = "NG"
-        elif pick.tip == "Over 2.5" and over_2_5:
-            actual_tip = "Over 2.5"
-        elif pick.tip == "Under 2.5" and under_2_5:
-            actual_tip = "Under 2.5"
-        elif pick.tip == "Any Team Over 1.5" and any_team_over_1_5:
-            actual_tip = "Any Team Over 1.5"
-        elif pick.tip == "Home Win Either Half" and home_win_either_half:
-            actual_tip = "Home Win Either Half"
-        elif pick.tip == "Away Win Either Half" and away_win_either_half:
-            actual_tip = "Away Win Either Half"
-        elif pick.tip == "Home Team Over 1.0" and home_team_over_1_0:
-            actual_tip = "Home Team Over 1.0"
-        elif pick.tip == "Away Team Over 1.0" and away_team_over_1_0:
-            actual_tip = "Away Team Over 1.0"
-        elif pick.tip == "Home Team Over 1.0" and home_team_over_1_0_push:
-            actual_tip = "Refund"
-        elif pick.tip == "Away Team Over 1.0" and away_team_over_1_0_push:
-            actual_tip = "Refund"
-        else:
-            actual_tip = result_tip
         pick.actual_tip = actual_tip
-        pick.is_correct = None if actual_tip == "Refund" else (pick.tip == actual_tip)
-        pick.save()
+        pick.is_correct = is_correct
+        pick.save(update_fields=["actual_tip", "is_correct"])
         updated += 1
         if pick.slip_batch_id:
-            batch = pick.slip_batch
-            legs = list(batch.picks.all())
-            if any(leg.is_correct is False for leg in legs):
-                batch.status = "LOST"
-                batch.closed_at = timezone.now()
-                batch.save(update_fields=["status", "closed_at"])
-            elif legs and all(leg.actual_tip is not None for leg in legs):
-                batch.status = "WON"
-                batch.closed_at = timezone.now()
-                batch.save(update_fields=["status", "closed_at"])
+            touched_batches.add(pick.slip_batch_id)
+
+    for batch in SlipBatch.objects.filter(pk__in=touched_batches, status="ACTIVE") if SlipBatch else []:
+        outcome = slip_outcome(batch.picks.values_list("actual_tip", "is_correct"))
+        if outcome in {"won", "lost", "void"}:
+            batch.status = {"won": "WON", "lost": "LOST", "void": "VOID"}[outcome]
+            batch.closed_at = timezone.now()
+            batch.save(update_fields=["status", "closed_at"])
+    if updated:
+        cache.delete("top_pick_slip_summary_v1")
+        cache.delete_many([f"won_slips:groups:v3:{key}" for key in ("all", "1", "2", "3", "4", "5", "6", "7")])
     return updated
+
+
+def grade_pending_top_picks(lookback_days=60, today=None):
+    """Grade every ungraded TopPick whose match date has passed or is today.
+
+    Run by the five-minute live job so grading no longer depends on someone
+    opening the matching Top Picks page. lookback_days=None grades all history.
+    """
+    if TopPick is None:
+        return 0
+    today = today or timezone.localdate()
+    picks = TopPick.objects.filter(actual_tip__isnull=True, match_date__lte=today)
+    if lookback_days is not None:
+        picks = picks.filter(match_date__gte=today - timedelta(days=lookback_days))
+    return update_actuals_for_top_picks(picks, today=today)
 
 
 # ---------- standings & metadata ----------
