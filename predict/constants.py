@@ -345,7 +345,9 @@ STANDINGS_CACHE_TIMEOUT = 60 * 60 * 6
 TRAINING_CACHE_TIMEOUT = 60 * 60 * 24 * 7
 OPEN_MATCHDAY_TRAINING_CACHE_TIMEOUT = 60 * 60 * 24  # daily public-feed refresh
 OPENFOOTBALL_TRAINING_CACHE_TIMEOUT = 60 * 60 * 24
-MODEL_CACHE_TIMEOUT = 60 * 60 * 6
+# Models are retrained once a day by `run_task training`; keep them for longer
+# than a day so a late or failed run never leaves the site without models.
+MODEL_CACHE_TIMEOUT = 60 * 60 * 30
 
 
 def team_meta_cache_key(team_name):

@@ -462,10 +462,15 @@ def get_default_training_seasons(reference_date=None, history_window=10):
 # ---------- API fetching helpers ----------
 
 def _get_json(url, headers=None, params=None, retries=1, delay=2):
+    from .request_context import WEB_REQUEST_HTTP_TIMEOUT, in_web_request
     headers = headers or {}
+    timeout = 15
+    if in_web_request():
+        # Serving a page: one quick attempt, no back-off sleeps.
+        retries, delay, timeout = 1, 0, WEB_REQUEST_HTTP_TIMEOUT
     for attempt in range(retries):
         try:
-            r = requests.get(url, headers=headers, params=params, timeout=15)
+            r = requests.get(url, headers=headers, params=params, timeout=timeout)
             if r.status_code == 200:
                 return r.json()
             if r.status_code >= 500 or r.status_code == 429:
@@ -548,7 +553,8 @@ def fetch_competition_scorers(competition_code):
         scorers = af_fetch_scorers(competition_code)
     else:
         scorers = dispatch_provider(competition_code, "fetch_scorers")
-    cache.set(cache_key, scorers, timeout=60 * 60 * 12)
+    scorers = scorers or []
+    cache.set(cache_key, scorers, timeout=60 * 60 * 12 if scorers else 60 * 30)
     return scorers
 
 
@@ -1331,6 +1337,12 @@ def _get_global_elo():
     cached = cache.get(GLOBAL_ELO_CACHE_KEY)
     if cached is not None:
         return cached
+    from .request_context import in_web_request
+    if in_web_request():
+        # A cold build reads every competition's history (hundreds of provider
+        # calls). The daily predictions job builds it; pages only read it.
+        logger.warning("GLOBAL_ELO_NOT_READY: skipped inline build during a web request")
+        return {}
     try:
         elo, league_averages = compute_cross_league_elo()
         if elo:
@@ -2005,12 +2017,23 @@ def get_team_recent_form(team_name, competition_code, limit=5):
 # Avoids file I/O and Redis on every request after the first load.
 _MODEL_REGISTRY: dict = {}
 
+# When each in-memory bundle was last confirmed against the shared file cache.
+_MODEL_REGISTRY_CHECKED_AT = {}
+# The web app re-reads the file cache this often, so models retrained by the
+# nightly cron job reach the running site without a restart.
+MODEL_REGISTRY_RECHECK_SECONDS = 60 * 60
+
+
 def get_or_train_model_bundle(competition_code, force_refresh=False):
     from django.core.cache import caches
+    from .request_context import in_web_request
 
     # L1 — in-process memory (instant, zero network)
-    if not force_refresh and competition_code in _MODEL_REGISTRY:
-        return _MODEL_REGISTRY[competition_code]
+    in_memory = _MODEL_REGISTRY.get(competition_code)
+    if not force_refresh and in_memory is not None:
+        checked_at = _MODEL_REGISTRY_CHECKED_AT.get(competition_code, 0)
+        if time.monotonic() - checked_at < MODEL_REGISTRY_RECHECK_SECONDS:
+            return in_memory
 
     # L2 — file cache on disk (fast, survives request but not restart)
     model_store = caches["model_cache"]
@@ -2026,10 +2049,27 @@ def get_or_train_model_bundle(competition_code, force_refresh=False):
                 and "team_profiles" in cached_bundle[2]
             ):
                 _MODEL_REGISTRY[competition_code] = cached_bundle
-                _store_team_profiles(competition_code, cached_bundle)
+                _MODEL_REGISTRY_CHECKED_AT[competition_code] = time.monotonic()
+                if cached_bundle is not in_memory:
+                    _store_team_profiles(competition_code, cached_bundle)
                 return cached_bundle
         except Exception as e:
             logger.warning(f" Could not read model bundle from file cache for {competition_code}: {e}")
+
+    if not force_refresh and in_memory is not None:
+        # File cache expired or unreadable: keep serving the loaded model.
+        _MODEL_REGISTRY_CHECKED_AT[competition_code] = time.monotonic()
+        return in_memory
+
+    if in_web_request():
+        # Training downloads several seasons and can take minutes; the single
+        # web worker must never do it. The nightly cron job rebuilds models.
+        logger.warning(
+            "MODEL_NOT_READY competition=%s: no cached model; skipped inline training "
+            "during a web request (run `manage.py run_task warmform`).",
+            competition_code,
+        )
+        return None
 
     # L3 — train from scratch
     training_df = fetch_training_data_all_seasons(competition_code)
@@ -2038,6 +2078,7 @@ def get_or_train_model_bundle(competition_code, force_refresh=False):
 
     bundle = train_competition_models(training_df)
     _MODEL_REGISTRY[competition_code] = bundle
+    _MODEL_REGISTRY_CHECKED_AT[competition_code] = time.monotonic()
     try:
         model_store.set(cache_key, bundle, timeout=MODEL_CACHE_TIMEOUT)
     except Exception as e:
@@ -3376,9 +3417,10 @@ def get_league_table(competition):
     Returns standings (cached). Uses football-data's /standings endpoint.
     """
     cache_key = f"standings_{competition}"
-    cache.set(f"{cache_key}_updated", timezone.now(), timeout=60 * 60 * 6)
     cached = cache.get(cache_key)
-    if cached:
+    # An empty table is a valid cached answer (cups, leagues without standings);
+    # treating it as a miss re-queried the provider on every page view.
+    if cached is not None:
         return cached
 
     from .providers import dispatch_provider, is_af
@@ -3387,7 +3429,10 @@ def get_league_table(competition):
         table = af_fetch_standings(competition)
     else:
         table = dispatch_provider(competition, "fetch_standings")
-    cache.set(cache_key, table, timeout=60 * 60 * 6)
+    table = table or []
+    # Keep an empty answer briefly so a provider outage does not blank the
+    # table for six hours, while still sparing the provider on every request.
+    cache.set(cache_key, table, timeout=60 * 60 * 6 if table else 60 * 15)
     return table
 
 

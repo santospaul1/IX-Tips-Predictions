@@ -1,4 +1,5 @@
 import os
+import sys
 import dj_database_url
 from pathlib import Path
 from datetime import timedelta
@@ -25,12 +26,24 @@ load_env_file(BASE_DIR / ".env")
 
 # ── Security ──────────────────────────────────────────────────────────────────
 
-SECRET_KEY = os.environ.get(
-    "SECRET_KEY",
-    "django-insecure-*36l33oaifpbnaty_+^qc)_0v%^=r+)*yz5dde!me37j%uv(wt",
-)
+# Fail closed: debug mode (tracebacks, settings and SQL shown to visitors) must
+# be switched on explicitly, e.g. DEBUG=True in a local .env.
+DEBUG = os.environ.get("DEBUG", "False").strip().lower() in {"1", "true", "yes", "on"}
 
-DEBUG = os.environ.get("DEBUG", "True") == "True"
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if not DEBUG:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured(
+            "SECRET_KEY is not set. Add a long random SECRET_KEY to the deployment "
+            ".env (python -c \"import secrets; print(secrets.token_urlsafe(50))\"), "
+            "or set DEBUG=True for local development."
+        )
+    # Local development only: a throwaway key, so sessions reset on restart.
+    from django.core.management.utils import get_random_secret_key
+
+    SECRET_KEY = get_random_secret_key()
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -97,6 +110,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",   # static files in production
+    "predict.request_context.WebRequestMiddleware",  # pages never train models or retry providers inline
     "django.middleware.cache.UpdateCacheMiddleware",  # page cache (must be first after security)
     "predict.middleware.RequestPerformanceMiddleware",  # opt-in request/SQL timing
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -246,8 +260,12 @@ LOGOUT_REDIRECT_URL = "ceologin"
 
 # ── HTTPS security (production only) ─────────────────────────────────────────
 
+# The test client speaks plain HTTP; redirecting it to HTTPS would turn every
+# test request into a 301. Production behaviour is unchanged.
+RUNNING_TESTS = len(sys.argv) > 1 and sys.argv[1] == "test"
+
 if not DEBUG:
-    SECURE_SSL_REDIRECT = USE_HTTPS
+    SECURE_SSL_REDIRECT = USE_HTTPS and not RUNNING_TESTS
     SESSION_COOKIE_SECURE = USE_HTTPS
     CSRF_COOKIE_SECURE = USE_HTTPS
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

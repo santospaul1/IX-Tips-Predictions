@@ -1247,17 +1247,25 @@ def rsssf_fetch_matches_by_season(competition_code, season_year):
 def _fd_get(path, params=None, retries=2):
     """Call football-data.org and return parsed JSON (or {} on failure)."""
     import time as _time
+    from .request_context import WEB_REQUEST_HTTP_TIMEOUT, in_web_request
     url = f"{BASE_URL}/{path}"
     headers = {"X-Auth-Token": API_TOKEN}
-    for attempt in range(retries):
+    web = in_web_request()
+    # Serving a page: one quick attempt and no back-off sleeps, so a provider
+    # outage cannot hold the single web worker for half a minute per call.
+    attempts = 1 if web else retries
+    timeout = WEB_REQUEST_HTTP_TIMEOUT if web else 15
+    for attempt in range(attempts):
+        last_attempt = attempt == attempts - 1
         try:
-            r = requests.get(url, headers=headers, params=params, timeout=15)
+            r = requests.get(url, headers=headers, params=params, timeout=timeout)
             if r.status_code == 200:
                 return r.json()
-            if r.status_code == 429:
+            if r.status_code == 429 and not last_attempt:
                 _time.sleep(2 * (attempt + 1))
         except Exception:
-            _time.sleep(2)
+            if not last_attempt:
+                _time.sleep(2)
     return {}
 
 

@@ -20,7 +20,7 @@ class Command(BaseCommand):
 
     JOBS = (
         "predictions",  # generate predictions for upcoming fixtures
-        "training",     # cache training data for all competitions
+        "training",     # refresh training data, then retrain every model
         "odds",         # refresh odds + rebuild top picks
         "tables",       # refresh league standings
         "metadata",     # refresh team metadata (crests, names)
@@ -47,6 +47,9 @@ class Command(BaseCommand):
             self._run_predictions(tasks, match_date)
         elif job == "training":
             tasks.cache_training_data()
+            # Retrain on the fresh data so models never age past a day and
+            # web pages (which may not train inline) always find one cached.
+            self._warm_form(force=True)
         elif job == "odds":
             tasks.refresh_daily_odds_cache()
         elif job == "tables":
@@ -67,19 +70,26 @@ class Command(BaseCommand):
         elapsed = time.time() - started
         self.stdout.write(f"[run_task] finished '{job}' in {elapsed:.1f}s")
 
-    def _warm_form(self):
+    def _warm_form(self, force=False):
         """
-        Build each competition's model bundle so its team_profiles land in the
-        shared cache, making recent form available on every machine.
+        Build each competition's model bundle into the shared file cache (and
+        its team_profiles, making recent form available on every machine).
+
+        force=True retrains even when a cached model exists; the web app picks
+        up the new files within an hour without a restart.
         """
-        from predict.utils import get_or_train_model_bundle
+        from predict.utils import _MODEL_REGISTRY, get_or_train_model_bundle
 
         for comp in COMPETITIONS:
-            self.stdout.write(f"[run_task] warming form for {comp}")
+            self.stdout.write(f"[run_task] {'training' if force else 'warming'} model for {comp}")
             try:
-                get_or_train_model_bundle(comp)
+                get_or_train_model_bundle(comp, force_refresh=force)
             except Exception as exc:
                 self.stderr.write(f"[run_task] {comp} warmform failed: {exc}")
+            finally:
+                # The bundle is on disk now; free memory before the next one
+                # so a full run stays within the small VM's RAM.
+                _MODEL_REGISTRY.pop(comp, None)
 
     def _lf_refresh(self):
         """

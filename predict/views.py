@@ -42,6 +42,7 @@ from .constants import (
     get_football_team_logo_url, get_football_competition_logo_url,
 )
 from .grading import VOID_TIPS, grade_tip, slip_outcome
+from .request_context import allow_heavy_work, in_web_request
 from .utils import (
     _market_odds_value,
     dedupe_fixture_rows,
@@ -330,6 +331,9 @@ def refresh_prediction_statuses(competition_code, match_date, force=False):
 
     refresh_key = fixture_refresh_cache_key(competition_code, match_date_str)
     if not force and cache.get(refresh_key):
+        return 0
+    if not force and in_web_request():
+        # The five-minute live cron job refreshes results; pages only read them.
         return 0
 
     # A short-lived distributed lock prevents overlapping workers from querying
@@ -740,6 +744,7 @@ def staff_required(view_func):
 
 
 @staff_required
+@allow_heavy_work
 def live_predictions_by_date(request):
     predictions = []
     message = ""
@@ -1636,6 +1641,7 @@ def generate_all_combo_slips_view(request):
 
 @staff_required
 @require_POST
+@allow_heavy_work
 def regenerate_top_picks(request):
     match_date_str = request.POST.get("match_date")
     variant = request.POST.get("variant", "1")
