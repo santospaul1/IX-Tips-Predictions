@@ -6,540 +6,176 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css"/>
 {% endblock %}
 
-{% block body_class %}{% endblock %}
-
-{% block page_styles %}
-{% include "predict/partials/prediction_shell_styles.html" %}
-.support-card, .sidebar-left, .sidebar-right, .page-shell { margin-bottom: 20px; }
-.sidebar-right {
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 22px;
-  box-shadow: 0 18px 40px var(--shadow);
-  backdrop-filter: blur(10px);
-  padding: 10px;
-}
-.menu-list { margin-top: 8px; }
-.sidebar-right h5 {
-  font-size: 0.92rem;
-  font-weight: 800;
-  margin-bottom: 0;
-  color: var(--text-primary);
-}
-.sidebar-right .form-select-sm {
-  font-size: 0.78rem;
-  padding-top: 0.15rem;
-  padding-bottom: 0.15rem;
-}
-.sidebar-right .table {
-  font-size: 0.8rem;
-  color: var(--text-primary);
-}
-.team-logo {
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
-}
-.league-group-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 11px 16px;
-  background: var(--table-header-bg);
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-primary);
-  font-size: 0.84rem;
-  font-weight: 800;
-}
-.league-group-heading img { width: 22px; height: 22px; object-fit: contain; }
-.league-group-heading small { margin-left: auto; color: var(--text-secondary); font-size: 0.7rem; font-weight: 600; }
-.page-header { gap: 18px; margin-bottom: 24px; padding-bottom: 18px; }
-.section-title { font-size: clamp(1.9rem, 3vw, 2.4rem); }
-.section-subtitle { margin-top: 6px; font-size: 0.98rem; color: var(--text-secondary); }
-.action-row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-}
-.toolbar-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 42px;
-  padding: 9px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
-  background: var(--card-bg);
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.date-input {
-  max-width: 220px;
-  min-height: 44px;
-  border-radius: 14px;
-  border: 1px solid var(--border-color);
-  background: var(--input-bg);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.predictions-grid {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  border-radius: 18px;
-  overflow: hidden;
-  overflow: clip;
-  box-shadow: 0 12px 28px var(--shadow);
-  background-color: var(--card-bg);
-  margin-bottom: 20px;
-  border: 1px solid var(--border-color);
-}
-.grid-header, .grid-row {
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid var(--border-color);
-}
-.grid-header {
-  background: var(--table-header-bg);
-  font-weight: bold;
-  padding: 12px 0;
-  color: var(--text-primary);
-  text-align: center;
-  font-size: 0.72rem;
-}
-.winner-circle {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: bold;
-  border-radius: 50%;
-  margin-left: 0;
-}
-.grid-row {
-  padding: 10px 0;
-  background: var(--card-bg);
-  transition: background-color 0.2s ease;
-}
-.grid-row:hover { background-color: var(--hover-bg); }
-.grid-row:last-child { border-bottom: none; }
-.grid-col {
-  padding: 9px 5px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.72rem;
-  color: var(--text-primary);
-}
-.grid-col:nth-child(1) { flex: 1.2; text-align: center; }
-.grid-col:nth-child(2) { flex: 1.1; text-align: center; }
-.grid-col:nth-child(3) { flex: 3.6; text-align: center; justify-content: flex-start; flex-direction: row; flex-wrap: nowrap; min-width: 0; }
-.grid-col:nth-child(4) { flex: 1; text-align: center; }
-.grid-col:nth-child(5) { flex: 1.2; text-align: center; }
-.grid-col:nth-child(6) { flex: 0.9; text-align: center; }
-.match-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  text-decoration: none;
-  color: inherit;
-}
-.match-info .team-display {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  margin: 0 2px;
-  min-width: 0;
-}
-.match-info .team-name {
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 84px;
-}
-.match-info .vs-separator {
-  font-weight: bold;
-  margin: 0 4px;
-  color: var(--text-secondary);
-  font-size: 0.8em;
-}
-.comp-logo {
-  height: 14px;
-  object-fit: contain;
-  margin-bottom: 3px;
-}
-.comp-name {
-  font-size: 0.64rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.date-time .time { font-size: 0.6rem; color: var(--text-secondary); }
-.form-dots {
-  display: flex;
-  gap: 2px;
-  margin-top: 2px;
-  justify-content: center;
-}
-.form-dot {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  font-size: 0.48rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  flex-shrink: 0;
-}
-.form-w { background: #16a34a; }
-.form-d { background: #ca8a04; }
-.form-l { background: #dc2626; }
-.predicted-score-value {
-  font-size: 0.84rem;
-  font-weight: bold;
-  color: var(--text-primary);
-}
-.predicted-winner-chip.bg-secondary {
-  background-color: var(--hover-bg);
-  color: var(--text-secondary);
-}
-.outcome-prediction {
-  position: relative;
-  padding: 0 10px;
-}
-.confidence-bar-container {
-  width: 76px;
-  height: 16px;
-  background-color: var(--hover-bg);
-  border-radius: 10px;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-}
-.confidence-bar {
-  height: 100%;
-  background-color: var(--blue);
-  position: absolute;
-  left: 0;
-  top: 0;
-  border-radius: 10px;
-}
-.confidence-text {
-  color: white;
-  font-size: 0.62rem;
-  font-weight: bold;
-  position: relative;
-  z-index: 1;
-  text-shadow: 1px 1px 2px rgba(0,0,0,0.4);
-}
-.status .badge {
-  font-size: 0.72rem;
-  padding: 4px 8px;
-  border-radius: 12px;
-  min-width: 60px;
-}
-.status small {
-  font-size: 0.7em;
-  color: var(--text-secondary);
-  display: block;
-}
-@media (max-width: 768px) {
-  .grid-header, .grid-row { flex-wrap: wrap; }
-  .grid-col {
-    flex: 1 1 50%;
-    min-width: unset;
-    padding: 7px 4px;
-  }
-  .grid-col:nth-child(1) { flex: 1 1 50%; order: 1; }
-  .grid-col:nth-child(2) { flex: 1 1 50%; order: 2; }
-  .grid-col:nth-child(3) { flex: 1 1 100%; order: 3; justify-content: space-around; }
-  .grid-col:nth-child(4) { flex: 1 1 50%; order: 4; }
-  .grid-col:nth-child(5) { flex: 1 1 50%; order: 5; }
-  .grid-col:nth-child(6) { flex: 1 1 100%; order: 6; }
-  .match-info {
-    flex-direction: row;
-    justify-content: space-around;
-  }
-  .match-info .team-display {
-    flex-direction: column;
-    margin: 0 2px;
-  }
-  .team-logo { margin-right: 0; margin-bottom: 3px; width: 28px; height: 28px; }
-  .team-name { max-width: 90%; }
-  .vs-separator { display: none; }
-  .predicted-score-value {
-    font-size: 1.1em;
-    font-weight: bold;
-    color: var(--text-primary);
-  }
-  .predicted-score-value.correct { color: #28a745; }
-  .date-input {
-    max-width: 100%;
-    width: 100%;
-  }
-  .action-row { justify-content: flex-start; }
-  .sidebar-right {
-    padding: 16px;
-    border-radius: 18px;
-  }
-  .confidence-bar-container {
-    width: 80px;
-    height: 16px;
-  }
-  .confidence-text { font-size: 0.65em; }
-}
-
-/* Sticky headers stick to the nearest ancestor with overflow set. Keep the
-   wrappers below non-scrolling on desktop (overflow: clip still rounds
-   corners) so headers stick under the site header instead of being pushed
-   down onto the first rows. Phones scroll sideways and drop sticky. */
-.sticky-table-scroll{overflow:visible}
-@media(max-width:768px){.sticky-table-scroll{overflow-x:auto}}
-
-/* Match Predictions UI refinement */
-.page-header{align-items:center!important}
-#filter-form{display:flex;align-items:center;gap:10px;padding:10px;background:var(--card-bg);border:1px solid var(--border-color);border-radius:16px;box-shadow:0 2px 8px var(--shadow)}
-#competition-select.date-input,#date-picker.date-input{min-height:40px;border-radius:11px;font-size:.82rem;padding:8px 12px}
-.ix-overview-strip{margin-bottom:20px!important;gap:12px!important}
-.ix-overview-card{border:1px solid var(--border-color)!important;border-radius:16px!important;box-shadow:0 3px 12px var(--shadow)!important;min-height:90px}
-.ix-overview-card strong{font-size:1.5rem!important;letter-spacing:-.04em}
-.ix-overview-note{align-self:center;font-size:.76rem!important;line-height:1.5;color:var(--text-secondary)!important}
-.predictions-grid{border-radius:20px!important}
-.predictions-grid .grid-header{position:sticky;top:72px;z-index:3;letter-spacing:.06em;text-transform:uppercase;font-size:.66rem;padding:10px 0}
-.predictions-grid .grid-row{padding:12px 4px!important;align-items:center}
-.predictions-grid .grid-row .grid-col{padding:7px 6px}
-.predictions-grid .grid-row .match-info{min-height:64px}
-.predictions-grid .grid-row .team-name{font-size:.78rem;font-weight:650;max-width:120px}
-.predictions-grid .grid-row .team-logo{width:30px;height:30px}
-.predictions-grid .grid-row .form-dot{width:14px;height:14px}
-.predictions-grid .grid-row .predicted-score-value{font-size:1rem;font-variant-numeric:tabular-nums}
-.predictions-grid .grid-row .winner-circle{width:34px;height:34px;font-size:.86rem;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.predictions-grid .grid-row .actual-score-numeric{font-size:.95rem;font-variant-numeric:tabular-nums}
-.predictions-grid .league-group-heading{position:sticky;top:114px;z-index:2;padding:12px 16px;border-top:1px solid var(--border-color)}
-.predictions-grid .league-group-heading img{width:26px;height:26px}
-.predictions-grid .league-group-heading span{font-size:.88rem}
-.predictions-grid .league-group-heading small{font-variant-numeric:tabular-nums}
-@media(max-width:768px){
- #filter-form{width:100%;flex-direction:column;align-items:stretch}
- #filter-form>*{width:100%!important;max-width:none!important}
- .predictions-grid .grid-header{display:none}
- .predictions-grid .grid-row{margin:8px!important;padding:12px!important;border:1px solid var(--border-color)!important;border-radius:16px!important;box-shadow:0 2px 8px var(--shadow)}
- .predictions-grid .league-group-heading{position:static;border-radius:12px;margin:8px 0}
- .predictions-grid .grid-row .match-info{padding:8px 0!important}
- .predictions-grid .grid-row .team-name{max-width:130px}
- .predictions-grid .grid-row .grid-col:nth-child(1),.predictions-grid .grid-row .grid-col:nth-child(2){align-items:flex-start}
- .predictions-grid .grid-row .grid-col:nth-child(4),.predictions-grid .grid-row .grid-col:nth-child(5),.predictions-grid .grid-row .grid-col:nth-child(6){min-height:54px}
-}
-body.dark #filter-form{background:var(--card-bg)}
-body.dark .ix-overview-card{background:var(--card-bg)!important}
-
-{% endblock %}
-
-{% block left_sidebar %}
-{% include "predict/partials/prediction_menu_block.html" with active_page="predictions" %}
-{% endblock %}
+{% block layout_class %}has-rail{% endblock %}
 
 {% block page_header %}
 <div class="page-header">
   <div>
-    <h1 class="section-title">Match Predictions</h1>
-    <div class="section-subtitle">Daily match outcomes with projected scores and settled results.</div>
+    <p class="ix2-eyebrow">{{ selected_day|date:"l j F Y" }}</p>
+    <h1 class="section-title">Match predictions</h1>
+    <p class="section-subtitle">{{ page_obj.paginator.count }} competition{{ page_obj.paginator.count|pluralize }} · projected scores, expected goals and the model’s tip</p>
   </div>
-  <div class="action-row">
-    <form id="filter-form" method="get" class="d-flex gap-2 flex-wrap">
-      <select id="competition-select" name="competition" class="form-select date-input" aria-label="Filter by league">
-        <option value="">All leagues</option>
-        {% for option in competition_options %}
-          <option value="{{ option.code }}" {% if selected_competition == option.code %}selected{% endif %}>{{ option.name }}</option>
-        {% endfor %}
-      </select>
-      <input type="text" id="date-picker" name="match_date" placeholder="Select date" class="form-control date-input" readonly value="{{ selected_date }}">
-    </form>
-  </div>
+  <form id="filter-form" method="get" class="ix2-filters" aria-label="Filter predictions">
+    <label class="ix2-sr" for="competition-select">League</label>
+    <select id="competition-select" name="competition" class="form-select">
+      <option value="">All leagues</option>
+      {% for option in competition_options %}
+        <option value="{{ option.code }}" {% if selected_competition == option.code %}selected{% endif %}>{{ option.name }}</option>
+      {% endfor %}
+    </select>
+    <label class="ix2-sr" for="date-picker">Match date</label>
+    <input type="text" id="date-picker" name="match_date" placeholder="Pick a date" class="form-control ix2-date" readonly value="{{ selected_date }}">
+    <noscript><button type="submit" class="ix2-btn">Show</button></noscript>
+  </form>
 </div>
 {% endblock %}
 
 {% block page_content %}
-<section class="ix-overview-strip" aria-label="Selected matchday summary">
-  <div class="ix-overview-card">
-    <span class="ix-overview-label">Matches on this page</span>
-    <strong>{{ predictions|length }}</strong>
-  </div>
-  <div class="ix-overview-card">
-    <span class="ix-overview-label">Competitions on this page</span>
-    <strong>{{ league_groups|length }}</strong>
-  </div>
-  <div class="ix-overview-card ix-overview-date">
-    <span class="ix-overview-label">Selected matchday</span>
-    <strong>{{ selected_date }}</strong>
-  </div>
-  <p class="ix-overview-note">Model-generated estimates for information only. Review each match before making decisions.</p>
-</section>
-<div class="sticky-table-scroll">
-<div class="predictions-grid">
-  <div class="grid-header">
-    <div class="grid-col">Time</div>
-    <div class="grid-col">Competition</div>
-    <div class="grid-col">Match</div>
-    <div class="grid-col">Score</div>
-    <div class="grid-col">Pick</div>
-    <div class="grid-col">Ft</div>
-  </div>
+<nav class="ix2-days" aria-label="Match day">
+  {% for day in day_strip %}
+  <a class="ix2-day" href="?match_date={{ day.iso }}{% if selected_competition %}&amp;competition={{ selected_competition }}{% endif %}" {% if day.is_selected %}aria-current="date"{% endif %} aria-label="{{ day.label }} {{ day.day }} {{ day.month }}">
+    <small>{{ day.label }}</small><strong>{{ day.day }}</strong>
+  </a>
+  {% endfor %}
+</nav>
 
-  {% if predictions|length == 0 %}
-    <div class="grid-row">
-      <div class="grid-col col-12 text-center text-muted">No predictions available for the selected date.</div>
-    </div>
-  {% else %}
-    {% for league in league_groups %}
-    <div class="league-group-heading">
-      {% if league.competition_logo %}
-        <img src="{{ league.competition_logo }}" alt="" loading="lazy">
-      {% endif %}
-      <span>{{ league.competition_name }}</span>
-      <small>{{ league.matches|length }} match{{ league.matches|length|pluralize }}</small>
+{% if predictions|length == 0 %}
+  <div class="ix2-empty">
+    <strong>No predictions for this day yet.</strong><br>
+    Pick another day above, or check back after the morning update.
+  </div>
+{% else %}
+  {% for league in league_groups %}
+  <section class="ix2-league" aria-labelledby="league-{{ league.competition_code }}">
+    <header class="ix2-league-head">
+      {% if league.competition_logo %}<img src="{{ league.competition_logo }}" alt="" loading="lazy">{% endif %}
+      <h2 id="league-{{ league.competition_code }}">{{ league.competition_name }}</h2>
+      <span>{{ league.matches|length }} match{{ league.matches|length|pluralize:"es" }}</span>
+    </header>
+    <div class="ix2-match-cols" aria-hidden="true">
+      <span>Time</span><span style="text-align:right">Home</span><span style="text-align:center">Score</span><span>Away</span><span>Expected goals</span><span style="text-align:center">Tip</span><span style="text-align:right">Odds</span>
     </div>
     {% for match in league.matches %}
-    <div class="grid-row">
-      <div class="grid-col date-time">
-        <div class="time">{{ match.match_time }}</div>
-      </div>
-
-      <div class="grid-col competition-info">
-        <img src="{{ match.competition_logo }}" class="comp-logo" loading="lazy" decoding="async">
-        <span class="comp-name">{{ match.competition }}</span>
-      </div>
-
-      <div class="grid-col match-info">
-        <a href="{{ match.detail_url }}" class="match-link">
-          <div class="team-display">
-            <img src="{{ match.home_logo }}" class="team-logo" loading="lazy" decoding="async">
-            <span class="team-name">{{ match.home_team }}</span>
-            {% if match.home_form %}
-            <span class="form-dots">{% for r in match.home_form %}<span class="form-dot form-{{ r|lower }}">{{ r }}</span>{% endfor %}</span>
-            {% endif %}
-          </div>
-          <span class="vs-separator">-</span>
-          <div class="team-display">
-            <img src="{{ match.away_logo }}" class="team-logo" loading="lazy" decoding="async">
-            <span class="team-name">{{ match.away_team }}</span>
-            {% if match.away_form %}
-            <span class="form-dots">{% for r in match.away_form %}<span class="form-dot form-{{ r|lower }}">{{ r }}</span>{% endfor %}</span>
-            {% endif %}
-          </div>
-        </a>
-      </div>
-
-      <div class="grid-col predicted-score-numeric">
-        <span class="predicted-score-value" title="Predicted score" style="color:inherit!important;background:transparent!important;border:0!important;">
-          {{ match.predicted_home_goals }} - {{ match.predicted_away_goals }}
+    <a class="ix2-match" href="{{ match.detail_url }}" aria-label="{{ match.home_team }} against {{ match.away_team }}, predicted {{ match.predicted_home_goals }}–{{ match.predicted_away_goals }}, tip {{ match.winner }}">
+      <span class="ix2-kick">
+        {% if match.status == "FINISHED" %}<small>FT</small>{% elif match.status == "IN_PLAY" or match.status == "PAUSED" %}<small style="color:var(--ix-win)">Live</small>{% endif %}
+        {{ match.match_time|default:"TBC" }}
+      </span>
+      <span class="ix2-team home">
+        <span class="ix2-team-text">
+          <span class="ix2-team-name">{{ match.home_team }}</span>
+          {% if match.home_form %}<span class="ix2-form" title="Recent form: {{ match.home_form|join:' ' }}">{% for r in match.home_form %}<i class="{{ r|lower }}"></i>{% endfor %}</span>{% endif %}
         </span>
-      </div>
-
-      <div class="grid-col outcome-prediction">
-        {% if match.status == "FINISHED" and match.actual_winner %}
-          {% if match.winner == match.actual_winner %}
-            <div class="winner-circle tip-result--correct" title="Correct outcome" style="background:#16a34a!important;color:#fff!important;border:0!important;">{{ match.winner }}</div>
-          {% else %}
-            <div class="winner-circle tip-result--incorrect" title="Incorrect outcome" style="background:#dc2626!important;color:#fff!important;border:0!important;">{{ match.winner }}</div>
-          {% endif %}
-        {% else %}
-          <div class="winner-circle tip-result--pending" title="Match not finished" style="background:#2563eb!important;color:#fff!important;border:0!important;">{{ match.winner }}</div>
+        <img src="{{ match.home_logo }}" alt="" loading="lazy" decoding="async">
+      </span>
+      <span class="ix2-score">
+        <span>{{ match.predicted_home_goals }}</span><span class="sep"> – </span><span>{{ match.predicted_away_goals }}</span>
+        {% if match.status == "FINISHED" and match.actual_home_goals is not None %}
+          <small class="{% if match.predicted_home_goals == match.actual_home_goals and match.predicted_away_goals == match.actual_away_goals %}hit{% endif %}">FT {{ match.actual_home_goals }}–{{ match.actual_away_goals }}</small>
         {% endif %}
-
-        <div class="grid-col"></div>
-        <div class="grid-col Odds">
-          {% if match.display_odds %}
-            <div class="text text-green-600">{{ match.display_odds|floatformat:2 }}</div>
-          {% else %}
-            N/A
-          {% endif %}
-        </div>
-      </div>
-
-      <div class="grid-col actual-score-numeric">
-        {% if match.actual_result %}
-          {% if match.status == "FINISHED" and match.predicted_home_goals == match.actual_home_goals and match.predicted_away_goals == match.actual_away_goals %}
-            <span class="actual-score-value actual-score--correct" title="Exact score prediction" style="color:#16a34a!important;font-weight:800!important;">{{ match.actual_result }}</span>
-          {% else %}
-            <span class="actual-score-value" style="color:inherit!important;font-weight:700!important;">{{ match.actual_result }}</span>
-          {% endif %}
+      </span>
+      <span class="ix2-team away">
+        <img src="{{ match.away_logo }}" alt="" loading="lazy" decoding="async">
+        <span class="ix2-team-text">
+          <span class="ix2-team-name">{{ match.away_team }}</span>
+          {% if match.away_form %}<span class="ix2-form" title="Recent form: {{ match.away_form|join:' ' }}">{% for r in match.away_form %}<i class="{{ r|lower }}"></i>{% endfor %}</span>{% endif %}
+        </span>
+      </span>
+      <span class="ix2-xg">
+        {% if match.xg_home_pct is not None %}
+          <span class="ix2-xg-nums"><span>{{ match.home_xg|floatformat:2 }}</span><span>{{ match.away_xg|floatformat:2 }}</span></span>
+          <span class="ix2-xg-bar" title="Expected goals {{ match.home_xg|floatformat:2 }} – {{ match.away_xg|floatformat:2 }}"><span style="width: {{ match.xg_home_pct }}%"></span></span>
         {% endif %}
-      </div>
-    </div>
+      </span>
+      <span class="ix2-tip t{{ match.winner }}{% if match.actual_winner %}{% if match.winner == match.actual_winner %} won{% else %} lost{% endif %}{% endif %}" title="{% if match.winner == '1' %}Home win{% elif match.winner == '2' %}Away win{% else %}Draw{% endif %}{% if match.actual_winner %}{% if match.winner == match.actual_winner %} · correct{% else %} · missed{% endif %}{% endif %}">{{ match.winner }}</span>
+      {% if match.display_odds %}<span class="ix2-odds">{{ match.display_odds|floatformat:2 }}</span>{% else %}<span class="ix2-odds none" title="No odds yet">—</span>{% endif %}
+    </a>
     {% endfor %}
-    {% endfor %}
-  {% endif %}
-</div>
-</div>
+  </section>
+  {% endfor %}
+{% endif %}
 
-<nav class="mt-4">
+<p class="ix2-note">Model-generated estimates for information only. Review each match before making decisions.</p>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<nav aria-label="More leagues">
   <ul class="pagination justify-content-center">
     {% if page_obj.has_previous %}
-      <li class="page-item">
-        <a class="page-link"
-           href="?page={{ page_obj.previous_page_number }}{% if selected_date %}&match_date={{ selected_date }}{% endif %}{% if selected_competition %}&competition={{ selected_competition }}{% endif %}">
-          Previous
-        </a>
-      </li>
+      <li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}&amp;match_date={{ selected_date }}{% if selected_competition %}&amp;competition={{ selected_competition }}{% endif %}" aria-label="Previous page"><i class='bx bx-chevron-left' aria-hidden="true"></i></a></li>
     {% endif %}
-    <li class="page-item disabled">
-      <span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-    </li>
+    <li class="page-item disabled"><span class="page-link" style="min-width:auto;padding:0 12px">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span></li>
     {% if page_obj.has_next %}
-      <li class="page-item">
-        <a class="page-link"
-           href="?page={{ page_obj.next_page_number }}{% if selected_date %}&match_date={{ selected_date }}{% endif %}{% if selected_competition %}&competition={{ selected_competition }}{% endif %}">
-          Next
-        </a>
-      </li>
+      <li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}&amp;match_date={{ selected_date }}{% if selected_competition %}&amp;competition={{ selected_competition }}{% endif %}" aria-label="Next page"><i class='bx bx-chevron-right' aria-hidden="true"></i></a></li>
     {% endif %}
   </ul>
 </nav>
+{% endif %}
 {% endblock %}
 
-{% block right_sidebar %}
-{% include "predict/league_tables.html" %}
+{% block right_rail %}
+<aside class="ix2-rail" aria-label="Top picks and standings">
+  <section class="ix2-rail-card">
+    <div class="ix2-rail-head">
+      <h2>Top picks · Sure 1</h2>
+      <a href="{% url 'top_picks' %}?match_date={{ selected_date }}">See all</a>
+    </div>
+    {% for pick in rail_picks %}
+    <div class="ix2-pick">
+      <div class="ix2-pick-row"><strong>{{ pick.home_team }} v {{ pick.away_team }}</strong><span class="conf">{{ pick.confidence }}%</span></div>
+      <div class="ix2-pick-row sub">
+        <span>{% if pick.tip == '1' %}Home win (1){% elif pick.tip == '2' %}Away win (2){% elif pick.tip == 'X' %}Draw (X){% else %}{{ pick.tip }}{% endif %}</span>
+        {% if pick.is_correct is True %}<span style="color:var(--ix-win);font-weight:600">Won</span>{% elif pick.is_correct is False %}<span style="color:var(--ix-loss);font-weight:600">Lost</span>{% endif %}
+      </div>
+      <div class="ix2-meter" aria-hidden="true"><span style="width: {{ pick.confidence }}%"></span></div>
+    </div>
+    {% empty %}
+    <p class="text-muted mb-0" style="font-size:14px">No Sure 1 picks for this day yet.</p>
+    {% endfor %}
+  </section>
+
+  {% if league_table %}
+  <section class="ix2-rail-card">
+    <div class="ix2-rail-head">
+      <h2>{{ league_table_name }}</h2>
+      <a href="{% url 'league_table' league_table_code %}">Full table</a>
+    </div>
+    <table class="table table-sm">
+      <thead><tr><th scope="col" style="width:12%">#</th><th scope="col">Team</th><th scope="col" style="width:14%;text-align:right">P</th><th scope="col" style="width:16%;text-align:right">Pts</th></tr></thead>
+      <tbody>
+        {% for row in league_table|slice:":10" %}
+        <tr>
+          <td class="ix-num" style="color:var(--ix-muted)">{{ forloop.counter }}</td>
+          <th scope="row" style="font-weight:600;white-space:nowrap"><img src="{{ row.team.crest }}" alt="" class="team-logo me-2" loading="lazy" style="width:20px;height:20px;object-fit:contain">{{ row.team.shortName }}</th>
+          <td class="ix-num" style="text-align:right;color:var(--ix-muted)">{{ row.playedGames|default:"" }}</td>
+          <td class="ix-num" style="text-align:right;font-weight:700">{{ row.points }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+</aside>
 {% endblock %}
 
 {% block extra_scripts %}
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-  const form = document.getElementById('filter-form');
-  flatpickr("#date-picker", {
-    altInput: true,
-    altFormat: "F j, Y",
-    dateFormat: "Y-m-d",
-    defaultDate: "{{ selected_date|default:'' }}",
-    maxDate: "{{ prediction_window_end }}",
-    disableMobile: true,
-    onChange: function() {
-      form.submit();
-    }
-  });
-  const compSelect = document.getElementById("competition-select");
-  if (compSelect) {
-    compSelect.addEventListener("change", function() {
-      form.submit();
+document.addEventListener('DOMContentLoaded', function () {
+  var form = document.getElementById('filter-form');
+  if (window.flatpickr) {
+    flatpickr('#date-picker', {
+      altInput: true,
+      altInputClass: 'form-control ix2-date',
+      altFormat: 'j M Y',
+      dateFormat: 'Y-m-d',
+      defaultDate: '{{ selected_date|default:"" }}',
+      maxDate: '{{ prediction_window_end }}',
+      disableMobile: true,
+      onChange: function () { form.submit(); }
     });
   }
+  var compSelect = document.getElementById('competition-select');
+  if (compSelect) compSelect.addEventListener('change', function () { form.submit(); });
 });
 </script>
 {% endblock %}

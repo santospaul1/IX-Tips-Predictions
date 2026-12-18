@@ -1,275 +1,98 @@
-{% load static %}
-<!DOCTYPE html>
+{% load static %}{% with url_name=request.resolver_match.url_name %}<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>{% block page_title %}IX-Tips{% endblock %}</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0C110E">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'css/styles.css' %}">
-  
   {% block extra_head_links %}{% endblock %}
   <style>
     {% block page_styles %}{% endblock %}
-
-    /* ── 3-column layout — never wraps ── */
-    .dash-row {
-      display: flex;
-      flex-wrap: nowrap;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 10px;
-    }
-    .dash-left {
-      flex: 0 0 160px;
-      width: 160px;
-      min-width: 0;
-      transition: flex 0.3s ease, width 0.3s ease, opacity 0.3s ease;
-      overflow: hidden;
-    }
-    .dash-center {
-      flex: 1 1 0;
-      min-width: 0;
-    }
-    .dash-right {
-      flex: 0 0 195px;
-      width: 195px;
-      min-width: 0;
-      transition: flex 0.35s ease, width 0.35s ease;
-    }
-    /* League table expanded: right panel grows, center shrinks automatically */
-    .dash-row.league-expanded .dash-right {
-      flex: 0 0 370px;
-      width: 370px;
-    }
-
-    /* Collapsed: left sidebar shrinks to icon-only strip */
-    .dash-row.menu-collapsed .dash-left {
-      flex: 0 0 44px;
-      width: 44px;
-    }
-    .dash-row.menu-collapsed .menu-text { display: none; }
-    .dash-row.menu-collapsed .sidebar-title { display: none; }
-    .dash-row.menu-collapsed .sidebar-divider { display: none; }
-    .dash-row.menu-collapsed .bmc-expanded { display: none; }
-    .dash-row.menu-collapsed .bmc-collapsed { display: flex; justify-content: center; }
-    .dash-row.menu-collapsed .menu-link { justify-content: center; padding: 6px 4px; }
-    .dash-row.menu-collapsed .sidebar-panel { padding: 6px 4px; }
-
-    /* ── Top navbar ── */
-    .top-navbar {
-      height: 48px;
-      background: var(--card-bg, #fff);
-      border-bottom: 1px solid var(--border-color, #e2e8f0);
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      padding: 0 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      transition: background 0.3s ease;
-    }
-
-    /* ── Sidebar toggle tab — fixed at left sidebar's right edge ── */
-    #menu-toggle {
-      position: fixed;
-      top: 50vh;
-      left: 170px;   /* dash-left 160px + 10px padding */
-      transform: translateY(-50%);
-      z-index: 500;
-      width: 18px;
-      height: 44px;
-      background: var(--card-bg, #fff);
-      border: 1px solid var(--border-color, #e2e8f0);
-      border-left: none;
-      border-radius: 0 8px 8px 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      color: var(--text-secondary, #64748b);
-      font-size: 13px;
-      padding: 0;
-      transition: left 0.3s ease, background 0.2s, color 0.2s;
-    }
-    #menu-toggle:hover { background: var(--hover-bg); color: var(--blue, #3C91E6); }
-    #menu-toggle.sidebar-collapsed { left: 54px; }
-
-    /* ── League table toggle tab — fixed at right panel's left edge ── */
-    #league-toggle {
-      position: fixed;
-      top: 50vh;
-      right: 205px;  /* dash-right 195px + 10px padding */
-      transform: translateY(-50%);
-      z-index: 500;
-      width: 18px;
-      height: 44px;
-      background: var(--card-bg, #fff);
-      border: 1px solid var(--border-color, #e2e8f0);
-      border-right: none;
-      border-radius: 8px 0 0 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      color: var(--text-secondary, #64748b);
-      font-size: 13px;
-      padding: 0;
-      transition: right 0.35s ease, background 0.2s, color 0.2s;
-    }
-    #league-toggle:hover { background: var(--hover-bg); color: var(--blue, #3C91E6); }
-    #league-toggle.league-expanded { right: 380px; }  /* dash-right 370px + 10px */
-
-    .page-shell { margin-bottom: 0; }
-
-    /* Pages with no right sidebar */
-    body.no-right-sidebar .dash-right { display: none; }
-    body.no-right-sidebar #league-toggle { display: none; }
-
-    /* ── Mobile: hide sidebars, full-width center ── */
-    @media (max-width: 767px) {
-      .dash-left { flex: 0 0 0 !important; width: 0 !important; opacity: 0 !important; pointer-events: none !important; overflow: hidden !important; }
-      .dash-right { display: none !important; }
-      #menu-toggle { display: none !important; }
-      #league-toggle { display: none !important; }
-      .dash-row { padding: 6px; gap: 0; }
-      .top-navbar { padding: 0 10px; }
-      .page-shell { padding-bottom: 60px !important; }
-
-      /* Bottom nav for mobile navigation */
-      .mobile-bottom-nav {
-        display: flex !important;
-      }
-    }
-    @media (min-width: 768px) {
-      .mobile-bottom-nav { display: none !important; }
-    }
-
-    /* Bottom nav link style */
-    .bnav-link {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      color: var(--text-secondary, #64748b);
-      text-decoration: none;
-      font-size: 0.58rem;
-      font-weight: 600;
-      min-width: 44px;
-      padding: 2px 4px;
-      border-radius: 8px;
-      transition: color 0.15s;
-    }
-    .bnav-link i { font-size: 1.25rem; }
-    .bnav-link.active { color: var(--blue, #3C91E6); }
-    .bnav-link:hover { color: var(--text-primary, #0f172a); }
   </style>
   <link rel="stylesheet" href="{% static 'css/ix-design-system.css' %}">
+  <link rel="stylesheet" href="{% static 'css/ix-modern.css' %}">
 </head>
-<body class="{% block body_class %}{% endblock %}" data-bs-theme="light">
-<style>
-/* Purpose-built dashboard shell; legacy dashboard styles intentionally superseded */
-.ix-matchday-app{min-height:100vh;background:#f5f7f4;color:#172019}
-.ix-md-header{height:70px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:#fff;border-bottom:1px solid #e4e9e3;position:sticky;top:0;z-index:90}
-.ix-md-brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:#172019;font-weight:900;font-size:20px;letter-spacing:-.04em}
-.ix-md-brand-icon{width:42px;height:42px;border-radius:14px;background:#b8ef55;display:grid;place-items:center;font-size:24px}
-.ix-md-brand span small{display:block;color:#7b877e;font-size:10px;font-weight:600;letter-spacing:.04em}
-.ix-md-header-right{display:flex;align-items:center;gap:14px}
-.ix-md-header-right a{color:#49554b;text-decoration:none;font-size:13px}
-.ix-md-layout{display:grid;grid-template-columns:225px minmax(0,1fr) 270px;gap:24px;max-width:1800px;margin:auto;padding:26px}
-.ix-md-nav{position:sticky;top:94px;height:calc(100vh - 112px);overflow:auto}
-.ix-md-nav .sidebar-panel{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
-.ix-md-nav .sidebar-title{padding:18px 8px 7px!important;font-size:10px!important;letter-spacing:.12em!important;color:#879188!important}
-.ix-md-nav .sidebar-divider{display:none}
-.ix-md-nav .bmc-link{margin:0 0 14px!important}
-.ix-md-nav .bmc-link img{max-height:36px;width:auto}
-.ix-md-nav .menu-list{gap:4px}
-.ix-md-nav .menu-link{padding:12px!important;border-radius:12px!important;font-size:13px!important;color:#657168!important;gap:12px}
-.ix-md-nav .menu-icon{font-size:18px}
-.ix-md-nav .menu-link.active{background:#dff4c4!important;color:#263a19!important}
-.ix-md-center{min-width:0}
-.ix-md-right{position:sticky;top:94px;max-height:calc(100vh - 112px);overflow:auto}
-.ix-md-center .page-shell{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
-.ix-md-center .page-header{display:block;border:0;padding:0;margin-bottom:20px}
-.ix-md-center .section-title{font-size:30px;font-weight:900;letter-spacing:-.05em;color:#18221a}
-.ix-md-center .section-subtitle{font-size:13px;color:#7b877e;margin-top:6px}
-.ix-md-center .action-row{margin-top:18px;justify-content:flex-start}
-.ix-md-center #filter-form{width:100%}
-.ix-md-center .date-input{max-width:none;width:auto;background:#fff;border:1px solid #dce4da;border-radius:12px;padding:10px 14px;height:auto;color:#28332a}
-.ix-md-center .ix-overview-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}
-.ix-md-center .ix-overview-card{background:#fff;border:1px solid #e2e9df;border-radius:16px;padding:16px 18px;box-shadow:none}
-.ix-md-center .ix-overview-label{display:block;color:#7b877e;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
-.ix-md-center .ix-overview-card strong{display:block;margin-top:8px;font-size:26px;font-weight:900;color:#18221a;letter-spacing:-.04em}
-.ix-md-center .ix-overview-note{grid-column:1/-1;margin:0;padding:12px 14px;border-radius:12px;background:#eaf1e5;color:#687568;font-size:12px}
-.ix-md-center .predictions-grid{background:transparent;border:0;box-shadow:none;overflow:visible}
-.ix-md-center .grid-header{display:none}
-.ix-md-center .league-group-heading{border:0;background:transparent;padding:20px 4px 10px;font-size:14px;color:#18221a}
-.ix-md-center .league-group-heading small{margin-left:auto}
-.ix-md-center .grid-row{display:grid;grid-template-columns:75px minmax(0,1fr) 90px 100px 70px;align-items:center;gap:10px;background:#fff;border:1px solid #e5eae2;border-radius:16px;margin-bottom:10px;padding:15px 12px;box-shadow:0 2px 8px rgba(20,30,20,.025)}
-.ix-md-center .grid-col{padding:4px;white-space:normal;overflow:visible}
-.ix-md-center .grid-col:nth-child(1){grid-column:1;flex:none}
-.ix-md-center .grid-col:nth-child(2){display:none}
-.ix-md-center .grid-col:nth-child(3){grid-column:2;flex:none}
-.ix-md-center .grid-col:nth-child(4){grid-column:3;flex:none}
-.ix-md-center .grid-col:nth-child(5){grid-column:4;flex:none}
-.ix-md-center .grid-col:nth-child(6){grid-column:5;flex:none}
-.ix-md-center .match-link{justify-content:space-between;gap:8px}
-.ix-md-center .match-info .team-display{flex:1}
-.ix-md-center .match-info .team-name{max-width:120px;font-weight:700}
-.ix-md-center .team-logo{width:34px;height:34px;object-fit:contain}
-.ix-md-center .date-time .time{font-size:12px;color:#778278}
-.ix-md-center .predicted-score-value,.ix-md-center .grid-col:nth-child(4){font-size:14px;font-weight:800}
-.ix-md-center .winner-circle{width:34px;height:34px;font-size:12px;background:#b8ef55!important;color:#1a2710!important}
-.ix-md-center .outcome-prediction{padding:0}
-.ix-md-center .outcome-prediction .Odds{font-size:12px;color:#778278}
-.ix-md-right .sidebar-right{background:#fff!important;border:1px solid #e4e9e3!important;border-radius:18px!important;padding:16px!important;box-shadow:none!important}
-.ix-md-right h5{font-size:14px;font-weight:800;color:#18221a}
-.ix-md-right .table{font-size:12px;color:#29332b}
-.ix-md-right .team-logo{width:22px;height:22px}
-.ix-md-right .league-table-header th{background:#f1f4ef;color:#7b877e;font-size:10px;text-transform:uppercase}
-.ix-md-footer{padding:18px 26px;color:#9aa49b;font-size:11px}
-body.dark .ix-matchday-app{background:#101612;color:#e9f1e9}
-body.dark .ix-md-header,body.dark .ix-md-center .ix-overview-card,body.dark .ix-md-center .grid-row,body.dark .ix-md-right .sidebar-right{background:#1b241d!important;border-color:#2b382d!important}
-body.dark .ix-md-center .section-title,body.dark .ix-md-center .league-group-heading,body.dark .ix-md-center .ix-overview-card strong,body.dark .ix-md-brand,body.dark .ix-md-right h5{color:#e9f1e9}
-body.dark .ix-md-center .date-input{background:#1b241d;color:#e9f1e9;border-color:#2b382d}
-body.dark .ix-md-center .ix-overview-note{background:#26352a;color:#b7c6b8}
-@media(max-width:1200px){.ix-md-layout{grid-template-columns:190px minmax(0,1fr);}.ix-md-right{display:none}}
-@media(max-width:850px){.ix-md-layout{grid-template-columns:minmax(0,1fr);padding:18px}.ix-md-nav{position:static;height:auto;overflow:visible}.ix-md-nav .sidebar-panel{background:#fff!important;border:1px solid #e4e9e3!important;border-radius:16px!important;padding:10px!important}.ix-md-nav .menu-list{display:flex;flex-wrap:wrap}.ix-md-nav .menu-link{width:auto}.ix-md-center .ix-overview-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.ix-md-center .ix-overview-date{grid-column:1/-1}.ix-md-center .grid-row{grid-template-columns:60px minmax(0,1fr) 80px 85px}.ix-md-center .grid-col:nth-child(6){display:none}}
-@media(max-width:560px){.ix-md-header{padding:0 14px;height:60px}.ix-md-layout{padding:12px}.ix-md-nav .menu-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ix-md-nav .sidebar-title{display:none}.ix-md-nav .bmc-link{display:none}.ix-md-center .section-title{font-size:24px}.ix-md-center .action-row form{display:flex;flex-direction:column;width:100%}.ix-md-center .date-input{width:100%!important}.ix-md-center .grid-row{grid-template-columns:1fr 1fr;padding:13px;gap:4px}.ix-md-center .grid-col:nth-child(1){grid-column:1}.ix-md-center .grid-col:nth-child(3){grid-column:1/-1;grid-row:2}.ix-md-center .grid-col:nth-child(4){grid-column:1}.ix-md-center .grid-col:nth-child(5){grid-column:2}.ix-md-center .grid-col:nth-child(6){display:none}.ix-md-center .match-link{gap:4px}.ix-md-center .match-info .team-name{font-size:11px;max-width:100px}.ix-md-center .team-logo{width:30px;height:30px}.ix-md-center .ix-overview-strip{grid-template-columns:1fr 1fr}.ix-md-center .ix-overview-card strong{font-size:22px}}
-</style>
-<div class="ix-matchday-app">
-<header class="ix-md-header">
-  <a href="{% url 'predictions_view' %}" class="ix-md-brand"><div class="ix-md-brand-icon"><i class='bx bx-football'></i></div><span>IX-Tips<small>Football intelligence</small></span></a>
-  <div class="ix-md-header-right"><a href="{% url 'top_picks' %}">Top picks</a><button class="theme-toggle" id="theme-toggle" title="Toggle theme"><i class='bx bxs-moon'></i><i class='bx bx-sun'></i></button>{% block navbar_right %}{% endblock %}</div>
-</header>
-<div class="ix-md-layout">
-<aside class="ix-md-nav">{% block left_sidebar %}{% endblock %}</aside>
-<section class="ix-md-center"><div class="page-shell">{% block page_header %}{% endblock %}{% block page_content %}{% endblock %}</div></section>
-<aside class="ix-md-right">{% block right_sidebar %}{% endblock %}</aside>
-</div>
-<footer class="ix-md-footer">Supplemental fixture sources, attributed for non-commercial use. <a href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noopener noreferrer">open-matchday</a>.</footer>
-</div>
+<body class="ix2 dark {% block body_class %}{% endblock %}">
 <script>
-(function(){function applyTheme(d){document.body.classList.toggle('dark',d);localStorage.setItem('theme',d?'dark':'light')}applyTheme(localStorage.getItem('theme')==='dark');var b=document.getElementById('theme-toggle');if(b)b.addEventListener('click',function(){applyTheme(!document.body.classList.contains('dark'))})})();
+  /* Dark is the default; a saved choice of light wins. Runs before paint. */
+  if (localStorage.getItem('ix-theme') === 'light') document.body.classList.remove('dark');
 </script>
-{% block extra_scripts %}{% endblock %}
+<a class="visually-hidden-focusable" href="#ix2-main">Skip to content</a>
 
-<footer class="text-center py-3 px-3" style="font-size:0.75rem;color:var(--text-secondary,#64748b);">
-  Supplemental football fixtures and results for selected competitions:
-  <a href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noopener noreferrer">open-matchday</a>.
-  Daily, non-live data; used with attribution for non-commercial purposes.
+<header class="ix2-top">
+  <div class="ix2-top-inner">
+    <a href="{% url 'predictions_view' %}" class="ix2-brand" aria-label="IX-Tips home">
+      <span class="ix2-brand-mark"><i class='bx bx-football' aria-hidden="true"></i></span>
+      <span class="ix2-brand-word">IX-Tips</span>
+    </a>
+    <nav class="ix2-nav" aria-label="Main">
+      <a href="{% url 'predictions_view' %}" {% if url_name == 'predictions_view' %}aria-current="page"{% endif %}>Predictions</a>
+      <a href="{% url 'top_picks' %}" {% if url_name == 'top_picks' %}aria-current="page"{% endif %}>Top Picks</a>
+      <a href="{% url 'correct_score' %}" {% if url_name == 'correct_score' %}aria-current="page"{% endif %}>Correct Score</a>
+      <a href="{% url 'anytime_scorer' %}" {% if url_name == 'anytime_scorer' %}aria-current="page"{% endif %}>Anytime Scorer</a>
+      <a href="{% url 'market_picks' %}" {% if url_name == 'market_picks' %}aria-current="page"{% endif %}>Markets</a>
+      <a href="{% url 'won_slips' %}" {% if url_name == 'won_slips' %}aria-current="page"{% endif %}>Won Slips</a>
+    </nav>
+    <div class="ix2-actions">
+      {% block navbar_right %}{% endblock %}
+      <a class="ix2-icon-btn" href="https://www.buymeacoffee.com/santos1252" target="_blank" rel="noopener noreferrer" title="Support IX-Tips" aria-label="Support IX-Tips on Buy Me a Coffee"><i class='bx bx-coffee' aria-hidden="true"></i></a>
+      <button type="button" class="ix2-icon-btn" id="theme-toggle" aria-label="Switch between dark and light mode" title="Switch theme"><i class='bx bx-sun' aria-hidden="true"></i><i class='bx bx-moon' aria-hidden="true"></i></button>
+    </div>
+  </div>
+</header>
+
+<div class="ix2-layout {% block layout_class %}{% endblock %}">
+  <main class="ix2-main" id="ix2-main">
+    <div class="page-shell">
+      {% block page_header %}{% endblock %}
+      {% block page_content %}{% endblock %}
+    </div>
+  </main>
+  {% block right_rail %}{% endblock %}
+</div>
+
+<footer class="ix2-footer">
+  Model-generated estimates for information only. Club and competition crests are shown for identification; logo source
+  <a href="https://football-logos.cc/" target="_blank" rel="noopener noreferrer">football-logos.cc</a>.
+  Supplemental fixtures and results from
+  <a href="https://github.com/oladeeayo/open-matchday" target="_blank" rel="noopener noreferrer">open-matchday</a>
+  (daily, non-live data, used with attribution for non-commercial purposes) and
+  <a href="https://www.football-charts.com/" target="_blank" rel="noopener noreferrer">Football Charts</a>.
+  All marks remain the property of their respective rights holders.
 </footer>
 
-<!-- Mobile bottom nav -->
-<nav class="mobile-bottom-nav" aria-label="Primary navigation">
-  <a href="{% url 'predictions_view' %}" class="bnav-link {% if request.resolver_match.url_name == 'predictions_view' %}active{% endif %}"><i class='bx bx-football'></i>Predictions</a>
-  <a href="{% url 'top_picks' %}" class="bnav-link {% if request.resolver_match.url_name == 'top_picks' %}active{% endif %}"><i class='bx bxs-star'></i>Top Picks</a>
-  <a href="{% url 'correct_score' %}" class="bnav-link {% if request.resolver_match.url_name == 'correct_score' %}active{% endif %}"><i class='bx bx-target-lock'></i>Score</a>
-  <a href="{% url 'anytime_scorer' %}" class="bnav-link {% if request.resolver_match.url_name == 'anytime_scorer' %}active{% endif %}"><i class='bx bx-run'></i>Scorer</a>
-  <a href="{% url 'market_picks' %}" class="bnav-link {% if request.resolver_match.url_name == 'market_picks' %}active{% endif %}"><i class='bx bx-trending-up'></i>Markets</a>
-  <a href="{% url 'won_slips' %}" class="bnav-link {% if request.resolver_match.url_name == 'won_slips' %}active{% endif %}"><i class='bx bx-trophy'></i>Won</a>
+<nav class="ix2-bottom-nav" aria-label="Main">
+  <a href="{% url 'predictions_view' %}" {% if url_name == 'predictions_view' %}aria-current="page"{% endif %}><i class='bx bx-football' aria-hidden="true"></i>Predictions</a>
+  <a href="{% url 'top_picks' %}" {% if url_name == 'top_picks' %}aria-current="page"{% endif %}><i class='bx bx-star' aria-hidden="true"></i>Top Picks</a>
+  <a href="{% url 'correct_score' %}" {% if url_name == 'correct_score' %}aria-current="page"{% endif %}><i class='bx bx-target-lock' aria-hidden="true"></i>Score</a>
+  <a href="{% url 'market_picks' %}" {% if url_name == 'market_picks' %}aria-current="page"{% endif %}><i class='bx bx-trending-up' aria-hidden="true"></i>Markets</a>
+  <details class="ix2-more{% if url_name == 'anytime_scorer' or url_name == 'won_slips' %} is-current{% endif %}">
+    <summary><i class='bx bx-dots-horizontal-rounded' aria-hidden="true"></i>More</summary>
+    <div class="ix2-more-menu">
+      <a href="{% url 'anytime_scorer' %}" {% if url_name == 'anytime_scorer' %}aria-current="page"{% endif %}><i class='bx bx-run' aria-hidden="true"></i>Anytime Scorer</a>
+      <a href="{% url 'won_slips' %}" {% if url_name == 'won_slips' %}aria-current="page"{% endif %}><i class='bx bx-trophy' aria-hidden="true"></i>Won Slips</a>
+    </div>
+  </details>
 </nav>
+
+<script>
+(function () {
+  var body = document.body;
+  var toggle = document.getElementById('theme-toggle');
+  if (toggle) toggle.addEventListener('click', function () {
+    var dark = !body.classList.contains('dark');
+    body.classList.toggle('dark', dark);
+    localStorage.setItem('ix-theme', dark ? 'dark' : 'light');
+  });
+  var more = document.querySelector('.ix2-more');
+  if (more) document.addEventListener('click', function (e) {
+    if (more.open && !more.contains(e.target)) more.open = false;
+  });
+})();
+</script>
+{% block extra_scripts %}{% endblock %}
 </body>
-</html>
+</html>{% endwith %}

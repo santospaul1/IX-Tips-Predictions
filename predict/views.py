@@ -2707,6 +2707,40 @@ def auto_track_combo_slip(context, size, market_filter="", style="safe", return_
     return slip
 
 
+def _expected_goals_display(prediction):
+    """Expected-goals figures for the match row, or blanks when unknown."""
+    home = prediction.predicted_home_rate
+    away = prediction.predicted_away_rate
+    if home is None or away is None or home < 0 or away < 0 or home + away <= 0:
+        return {"home_xg": None, "away_xg": None, "xg_home_pct": None}
+    return {
+        "home_xg": round(home, 2),
+        "away_xg": round(away, 2),
+        "xg_home_pct": round(100 * home / (home + away)),
+    }
+
+
+def _prediction_day_strip(today, selected_day, window_end):
+    """Day buttons from two days back to the end of the prediction window.
+
+    A selected day outside that range (an older matchday) is added at the
+    front, so the strip always shows where the visitor is.
+    """
+    days = [today + timedelta(days=offset) for offset in range(-2, (window_end - today).days + 1)]
+    if selected_day not in days:
+        days.insert(0, selected_day)
+    return [
+        {
+            "iso": day.isoformat(),
+            "label": "Today" if day == today else day.strftime("%a"),
+            "day": day.day,
+            "month": day.strftime("%b"),
+            "is_selected": day == selected_day,
+        }
+        for day in days
+    ]
+
+
 def predictions_view(request):
     today = timezone.localdate()
     prediction_window_end = today + timedelta(days=6)
@@ -2864,6 +2898,7 @@ def predictions_view(request):
             "odds": odds,
             "display_odds": display_odds,
             "detail_url": build_match_detail_url(prediction, source="predictions"),
+            **_expected_goals_display(prediction),
         })
 
     display_data.sort(
@@ -2931,7 +2966,24 @@ def predictions_view(request):
     paginated_predictions = [
         match for group in paginated_groups for match in group["matches"]
     ]
+    rail_picks = [
+        {
+            "home_team": normalize_display_team_name(pick.home_team, fallback=pick.home_team),
+            "away_team": normalize_display_team_name(pick.away_team, fallback=pick.away_team),
+            "tip": pick.tip,
+            "confidence": round(pick.confidence),
+            "is_correct": pick.is_correct,
+        }
+        for pick in TopPick.objects.filter(
+            variant="1", match_date=selected_day,
+        ).order_by("-confidence", "home_team")[:6]
+    ]
     return render(request, "predict/predictions_view.html", {
+        "day_strip": _prediction_day_strip(today, selected_day, prediction_window_end),
+        "rail_picks": rail_picks,
+        "selected_day": selected_day,
+        "league_table_code": sidebar_competition,
+        "league_table_name": competitions.get(sidebar_competition, sidebar_competition),
         "predictions": paginated_predictions,
         "league_groups": paginated_groups,
         "league_table": league_table,

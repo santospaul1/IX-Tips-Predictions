@@ -129,19 +129,13 @@
 }
 {% endblock %}
 
-{% block left_sidebar %}
-{% include "predict/partials/prediction_menu_block.html" with active_page="anytime_scorer" %}
-{% endblock %}
-
-{% block right_sidebar %}{% include "predict/league_tables.html" %}{% endblock %}
-
 {% block page_header %}
 {% include "predict/partials/prediction_page_header.html" with header_class="mb-4" header_title="Anytime Scorer" header_subtitle="Top-scorer based picks ranked with projected team goals." header_actions_template="predict/partials/anytime_scorer_header_actions.html" header_actions_class="action-row" %}
 {% endblock %}
 
 {% block page_content %}
 {% if predictions %}
-  <div class="d-grid gap-3">
+  <div class="ix2-card-grid">
     {% for match in predictions %}
     <div class="fixture-card">
       <div class="fixture-top">

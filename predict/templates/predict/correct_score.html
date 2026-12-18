@@ -9,296 +9,96 @@
 {% block page_styles %}
 {% include "predict/partials/prediction_shell_styles.html" %}
 {% include "predict/partials/prediction_component_styles.html" %}
-.fixture-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 22px;
-  box-shadow: 0 18px 40px var(--shadow);
-  backdrop-filter: blur(10px);
-  padding: 22px;
-  position: relative;
-  overflow: hidden;
-  transition: background 0.3s ease, border-color 0.3s ease;
-}
-.date-input { max-width: 220px; }
-.fixture-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 5px;
-  background: linear-gradient(180deg, #2563eb 0%, #7c3aed 100%);
-}
-.fixture-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.best-score-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 46px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: var(--info-bg);
-  border: 1px solid var(--info-border);
-  color: var(--info-text);
-  font-weight: 800;
-  font-size: 1rem;
-}
-.match-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 18px;
-  flex-wrap: wrap;
-}
-.team-block {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.team-name {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-.vs-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--hover-bg);
-  color: var(--text-secondary);
-  font-weight: 800;
-  text-transform: uppercase;
-  flex: 0 0 auto;
-}
-.scoreline-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
-}
-.scoreline-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 50px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: var(--hover-bg);
-  color: var(--text-primary);
-  font-size: 0.88rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-.scoreline-chip.primary {
-  background: var(--light-blue);
-  color: var(--blue, #1d4ed8);
-}
-.scoreline-chip.correct {
-  background: rgba(22,163,74,0.15);
-  color: #16a34a;
-  border: 1px solid rgba(22,163,74,0.35);
-}
-.team-logo { width: 28px; height: 28px; object-fit: contain; }
-.meta-line { color: var(--text-secondary); font-size: 0.92rem; }
-.competition-line {
-  font-size: 0.9rem;
-  font-weight: 800;
-  color: var(--text-primary);
-  letter-spacing: 0.02em;
-}
-.actual-result-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-.actual-result-badge.won { background: rgba(22,163,74,0.12); color: #16a34a; border: 1px solid rgba(22,163,74,0.3); }
-.actual-result-badge.lost { background: rgba(220,38,38,0.1); color: #dc2626; border: 1px solid rgba(220,38,38,0.25); }
-/* Stats strip */
-.cs-stats-strip {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-}
-.cs-stat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  color: var(--text-primary);
-}
-.cs-stat-chip .chip-val { color: var(--blue, #3C91E6); font-size: 1rem; }
-.cs-stat-chip.green .chip-val { color: #16a34a; }
-/* Correct Score page refinement */
-.fixture-card {
-  isolation: isolate;
-  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
-}
-.fixture-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--info-border);
-  box-shadow: 0 20px 44px var(--shadow);
-}
-.fixture-top > div:first-child { min-width: 0; }
-.meta-line { line-height: 1.5; font-variant-numeric: tabular-nums; }
-.competition-line { margin-top: 3px; line-height: 1.35; }
-.best-score-pill { white-space: nowrap; }
-.match-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-}
-.team-block { min-width: 0; }
-.team-block:last-child { justify-content: flex-end; }
-.team-name { overflow-wrap: anywhere; line-height: 1.3; }
-.team-logo { flex: 0 0 auto; }
-.scoreline-list { align-items: center; gap: 8px; }
-.scoreline-chip {
-  min-width: 56px;
-  min-height: 40px;
-  border: 1px solid var(--border-color);
-  font-variant-numeric: tabular-nums;
-}
-.scoreline-chip.primary { border-color: var(--info-border); }
-.scoreline-chip.correct { font-weight: 800; }
-.cs-stats-strip { align-items: stretch; }
-.cs-stat-chip { min-height: 42px; }
-.cs-stat-chip .chip-val { font-variant-numeric: tabular-nums; }
-.fixture-card .pill-link { display: inline-flex; align-items: center; min-height: 34px; }
-@media (max-width: 767px) {
-  .fixture-card { padding: 15px 13px; }
-  .fixture-top { gap: 10px; }
-  .fixture-top > div:last-child { width: 100%; justify-content: space-between; }
-  .match-row { grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr); gap: 7px; }
-  .team-block { gap: 6px; }
-  .team-block:last-child { justify-content: flex-end; }
-  .team-name { font-size: .88rem; }
-  .team-logo { width: 23px; height: 23px; }
-  .vs-chip { width: 32px; height: 32px; font-size: .72rem; }
-  .scoreline-list { gap: 7px; }
-  .scoreline-chip { min-width: 48px; min-height: 38px; padding: 7px 9px; }
-  .cs-stats-strip { gap: 7px; }
-  .cs-stat-chip { flex: 1 1 calc(50% - 7px); justify-content: center; padding: 7px 10px; }
-}
-@media (max-width: 380px) {
-  .match-row { grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); gap: 5px; }
-  .team-name { font-size: .82rem; }
-  .team-logo { width: 20px; height: 20px; }
-  .vs-chip { width: 28px; height: 28px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fixture-card { transition: none; }
-  .fixture-card:hover { transform: none; }
-}
-@media (max-width: 767px) {
-  .fixture-card { border-radius: 18px; padding: 14px; }
-  .team-name { font-size: 0.96rem; }
-  .best-score-pill { width: 100%; justify-content: center; }
-  .date-input { max-width: 100%; width: 100%; }
-  .fixture-top { flex-direction: column; }
-  .match-row { gap: 10px; }
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 16px; }
+.fixture-card { background: var(--ix-surface); border: 1px solid var(--ix-border); border-radius: var(--ix-radius); box-shadow: var(--ix-shadow); padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.fixture-card:hover { border-color: var(--ix-border-strong); }
+.fixture-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--ix-muted); font-size: 13px; }
+.fixture-top .comp { font-weight: 600; color: var(--ix-text); }
+.match-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.team-block { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.team-block.home { justify-content: flex-end; text-align: right; }
+.team-name { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.team-logo { width: 30px; height: 30px; object-fit: contain; flex: none; }
+.best-score { text-align: center; }
+.best-score strong { display: block; min-width: 76px; padding: 6px 12px; border-radius: 12px; background: var(--ix-accent); color: var(--ix-accent-ink); font-family: var(--ix-display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.best-score small { display: block; margin-top: 4px; font-size: 11px; color: var(--ix-faint); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.fixture-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--ix-border); padding-top: 12px; }
+.scoreline-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scoreline-list .lbl { font-size: 12px; color: var(--ix-faint); margin-right: 2px; }
+.scoreline-chip { display: inline-grid; place-items: center; min-width: 48px; height: 32px; padding: 0 10px; border-radius: 9px; background: var(--ix-surface-muted); border: 1px solid var(--ix-border); font-family: var(--ix-display); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+.scoreline-chip.correct { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); font-weight: 700; }
+.detail-link { font-size: 13px; font-weight: 600; text-decoration: none; }
+.actual-result-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.actual-result-badge.won { background: var(--success-bg); color: var(--success-text); border: 1px solid var(--success-border); }
+.actual-result-badge.lost { background: var(--error-bg); color: var(--error-text); border: 1px solid var(--error-border); }
+.cs-stats-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.cs-stat-chip { background: var(--ix-surface); border: 1px solid var(--ix-border); border-radius: 16px; padding: 14px 16px; color: var(--ix-muted); font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.cs-stat-chip .chip-val { color: var(--ix-text); font-family: var(--ix-display); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cs-stat-chip .chip-val small { font-size: 14px; color: var(--ix-muted); font-weight: 600; margin-left: 4px; }
+.cs-empty { padding: 40px; text-align: center; color: var(--ix-muted); background: var(--ix-surface); border: 1px dashed var(--ix-border-strong); border-radius: var(--ix-radius); }
+@media (max-width: 480px) {
+  .fixture-card { padding: 14px; }
+  .team-block, .team-block.home { flex-direction: column; justify-content: center; text-align: center; gap: 6px; }
+  .team-block.home .team-logo { order: -1; }
+  .team-name { font-size: 14px; overflow-wrap: normal; word-break: normal; hyphens: auto; }
+  .best-score strong { min-width: 64px; font-size: 19px; }
 }
 {% endblock %}
-
-{% block left_sidebar %}
-{% include "predict/partials/prediction_menu_block.html" with active_page="correct_score" %}
-{% endblock %}
-
-{% block right_sidebar %}{% include "predict/league_tables.html" %}{% endblock %}
 
 {% block page_header %}
 {% include "predict/partials/prediction_page_header.html" with header_class="mb-4" header_title="Correct Score" header_subtitle="Top scoreline projections with quick export support." header_actions_template="predict/partials/correct_score_header_actions.html" header_actions_class="action-row" %}
 {% endblock %}
 
 {% block page_content %}
-
 {% if score_stats.finished %}
 <div class="cs-stats-strip">
-  <div class="cs-stat-chip">
-    <span>Settled</span>
-    <span class="chip-val">{{ score_stats.finished }}</span>
-  </div>
-  <div class="cs-stat-chip green">
-    <span>Top Pick ✓</span>
-    <span class="chip-val">{{ score_stats.top_correct }}</span>
-    {% if score_stats.top_accuracy %}<span style="color:var(--text-secondary);font-size:0.72rem;">({{ score_stats.top_accuracy }}%)</span>{% endif %}
-  </div>
-  <div class="cs-stat-chip green">
-    <span>Any Pick ✓</span>
-    <span class="chip-val">{{ score_stats.any_correct }}</span>
-    {% if score_stats.any_accuracy %}<span style="color:var(--text-secondary);font-size:0.72rem;">({{ score_stats.any_accuracy }}%)</span>{% endif %}
-  </div>
+  <div class="cs-stat-chip"><span>Settled matches</span><span class="chip-val">{{ score_stats.finished }}</span></div>
+  <div class="cs-stat-chip"><span>Most likely score hit</span><span class="chip-val">{{ score_stats.top_correct }}{% if score_stats.top_accuracy %}<small>{{ score_stats.top_accuracy }}%</small>{% endif %}</span></div>
+  <div class="cs-stat-chip"><span>Any listed score hit</span><span class="chip-val">{{ score_stats.any_correct }}{% if score_stats.any_accuracy %}<small>{{ score_stats.any_accuracy }}%</small>{% endif %}</span></div>
 </div>
 {% endif %}
 
 {% if predictions %}
-  <div class="d-grid gap-3">
+  <div class="cs-grid">
     {% for match in predictions %}
-    <div class="fixture-card">
+    <article class="fixture-card">
       <div class="fixture-top">
-        <div>
-          <div class="meta-line">{{ match.match_date }} {% if match.match_time %}{{ match.match_time }}{% endif %}</div>
-          <div class="competition-line">{{ match.competition }}</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          {% if match.is_finished and match.actual_score %}
-            {% if match.top_correct %}
-              <span class="actual-result-badge won"><i class='bx bx-check-circle'></i>Won · {{ match.actual_score }}</span>
-            {% elif match.any_correct %}
-              <span class="actual-result-badge won"><i class='bx bx-check-circle'></i>In picks · {{ match.actual_score }}</span>
-            {% else %}
-              <span class="actual-result-badge lost"><i class='bx bx-x-circle'></i>{{ match.actual_score }}</span>
-            {% endif %}
+        <span>{% if match.match_time %}{{ match.match_time }} · {% endif %}<span class="comp">{{ match.competition }}</span></span>
+        {% if match.is_finished and match.actual_score %}
+          {% if match.top_correct %}
+            <span class="actual-result-badge won"><i class='bx bx-check' aria-hidden="true"></i>Exact · FT {{ match.actual_score }}</span>
+          {% elif match.any_correct %}
+            <span class="actual-result-badge won"><i class='bx bx-check' aria-hidden="true"></i>Listed · FT {{ match.actual_score }}</span>
+          {% else %}
+            <span class="actual-result-badge lost">FT {{ match.actual_score }}</span>
           {% endif %}
-          <div class="best-score-pill">Best: {{ match.top_score.score }}</div>
-        </div>
+        {% endif %}
       </div>
       <div class="match-row">
-        <div class="team-block">
-          {% if match.home_logo %}<img src="{{ match.home_logo }}" class="team-logo" alt="{{ match.home_team }}">{% endif %}
+        <div class="team-block home">
           <span class="team-name">{{ match.home_team }}</span>
+          {% if match.home_logo %}<img src="{{ match.home_logo }}" class="team-logo" alt="" loading="lazy">{% endif %}
         </div>
-        <span class="vs-chip">vs</span>
+        <div class="best-score"><strong>{{ match.top_score.score }}</strong><small>Most likely</small></div>
         <div class="team-block">
-          {% if match.away_logo %}<img src="{{ match.away_logo }}" class="team-logo" alt="{{ match.away_team }}">{% endif %}
+          {% if match.away_logo %}<img src="{{ match.away_logo }}" class="team-logo" alt="" loading="lazy">{% endif %}
           <span class="team-name">{{ match.away_team }}</span>
         </div>
       </div>
-      <div class="mt-3">
-        <a href="{{ match.detail_url }}" class="pill-link">View Match</a>
+      <div class="fixture-foot">
+        <div class="scoreline-list">
+          <span class="lbl">Also likely</span>
+          {% for scoreline in match.other_scores %}
+            <span class="scoreline-chip {% if match.is_finished and match.actual_score == scoreline.score %}correct{% endif %}">{{ scoreline.score }}</span>
+          {% endfor %}
+        </div>
+        <a href="{{ match.detail_url }}" class="detail-link">Match details <i class='bx bx-right-arrow-alt' aria-hidden="true"></i></a>
       </div>
-      <div class="scoreline-list">
-        <span class="scoreline-chip {% if match.top_correct %}correct{% else %}primary{% endif %}">{{ match.top_score.score }}</span>
-        {% for scoreline in match.other_scores %}
-          <span class="scoreline-chip {% if match.is_finished and match.actual_score == scoreline.score %}correct{% endif %}">{{ scoreline.score }}</span>
-        {% endfor %}
-      </div>
-    </div>
+    </article>
     {% endfor %}
   </div>
 {% else %}
-  <div style="padding: 32px; text-align: center; color: var(--text-secondary); background: var(--card-bg); border: 1px dashed var(--border-color); border-radius: 18px;">
-    No correct score predictions available for the selected date.
-  </div>
+  <div class="cs-empty">No correct score predictions for this date.</div>
 {% endif %}
 {% endblock %}
 
@@ -309,7 +109,7 @@ document.addEventListener('DOMContentLoaded', function () {
   flatpickr("#date-picker", {
     dateFormat: "Y-m-d",
     altInput: true,
-    altFormat: "F j, Y",
+    altFormat: "j M Y",
     defaultDate: "{{ selected_date }}",
     onChange: function () {
       this.input.form.submit();
