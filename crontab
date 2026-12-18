@@ -6,6 +6,7 @@
   20   5    *   *   *     cd /code && python manage.py run_task lfrefresh
   30   5    *   *   *     cd /code && python manage.py run_task training
   0    6    *   *   *     cd /code && python manage.py run_task predictions
+  40   */6  *   *   *     cd /code && python manage.py run_task scorers
   20   6    *   *   *     cd /code && python manage.py run_task odds
   1    *    *   *   *     cd /code && python manage.py run_task tables
   45   4    *   *   *     cd /code && python manage.py run_task metadata

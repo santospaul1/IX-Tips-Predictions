@@ -45,5 +45,7 @@ class WebRequestMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        with web_request_scope(True):
+        from .cache_memo import request_memo
+
+        with web_request_scope(True), request_memo():
             return self.get_response(request)

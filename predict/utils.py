@@ -538,11 +538,24 @@ def fetch_competition_matches(competition_id, date_from=None, date_to=None):
     return json_data.get("matches", []) if json_data else []
 
 
-def fetch_competition_scorers(competition_code):
+# The scorer job refreshes every 6 hours; keep a day so one failed run still
+# leaves data for pages.
+COMPETITION_SCORERS_TIMEOUT = 60 * 60 * 26
+
+
+def fetch_competition_scorers(competition_code, force_refresh=False):
+    from .request_context import in_web_request
+
     cache_key = f"competition_scorers::{competition_code}"
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return cached
+    if not force_refresh:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+        if in_web_request():
+            # Each provider call takes about a second and Anytime Scorer needs
+            # one per league, which made the page take 15-20s. Pages only read
+            # what the "scorers" cron job stored.
+            return []
 
     from .providers import dispatch_provider, is_af, is_lf, is_uk, is_of
     # LF and UK don't have scorer data; AF has its own fetcher.
@@ -554,7 +567,7 @@ def fetch_competition_scorers(competition_code):
     else:
         scorers = dispatch_provider(competition_code, "fetch_scorers")
     scorers = scorers or []
-    cache.set(cache_key, scorers, timeout=60 * 60 * 12 if scorers else 60 * 30)
+    cache.set(cache_key, scorers, timeout=COMPETITION_SCORERS_TIMEOUT if scorers else 60 * 30)
     return scorers
 
 
@@ -2004,7 +2017,8 @@ def get_team_recent_form(team_name, competition_code, limit=5):
 
     # 1) Shared Postgres cache — works across machines (web vs cron on Fly)
     try:
-        team_profiles = cache.get(team_profiles_cache_key(competition_code))
+        from .cache_memo import memo_get
+        team_profiles = memo_get(team_profiles_cache_key(competition_code))
     except Exception:
         team_profiles = None
 
@@ -2488,6 +2502,12 @@ def dedupe_fixture_rows(rows, key=None):
     otherwise the first row in the given order is kept.
     """
     if key is None:
+        rows = list(rows)
+        # One query for every team's metadata instead of one per team.
+        from .constants import prefetch_team_metadata
+        prefetch_team_metadata(
+            name for row in rows for name in (row.home_team, row.away_team)
+        )
         key = lambda row: fixture_identity_key(
             row.match_date, row.home_team, row.away_team, row.competition,
         )

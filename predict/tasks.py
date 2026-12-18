@@ -207,6 +207,30 @@ def refresh_all_league_tables():
         logger.info(f" Refreshing league table for {code}")
         get_league_table(code)
 
+def refresh_competition_scorers(days_ahead=3):
+    """Fetch top-scorer lists for leagues with fixtures in the next few days."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from .models import MatchPrediction
+    from .utils import fetch_competition_scorers
+
+    today = timezone.localdate()
+    codes = sorted(set(
+        MatchPrediction.objects
+        .filter(match_date__gte=today, match_date__lte=today + timedelta(days=days_ahead))
+        .values_list("competition", flat=True)
+    ))
+    refreshed = {}
+    for code in codes:
+        try:
+            refreshed[code] = len(fetch_competition_scorers(code, force_refresh=True))
+        except Exception as exc:  # one league failing must not stop the rest
+            logger.warning("Scorer refresh failed for %s: %s", code, exc)
+    return refreshed
+
+
 @shared_task
 def update_metadata_task():
     fetch_and_cache_team_metadata()

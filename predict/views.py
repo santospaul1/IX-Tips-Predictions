@@ -37,7 +37,10 @@ from django_celery_beat.models import PeriodicTask
 from .models import ComboSlip, ComboSlipLeg, MatchOdds, MatchPrediction, TopPick, SlipBatch
 from .cache_keys import CacheKeys
 from .forms import ActualResultForm, PredictionForm, LivePredictionForm
+from .cache_memo import memo_get, memo_prefetch
 from .constants import (
+    prefetch_team_metadata,
+    team_meta_cache_key,
     API_TOKEN, COMPETITIONS, COMPETITION_DISPLAY_ORDER, NAME_TO_CODE,
     ODDS_API_KEY as SETTINGS_ODDS_API_KEY, country_flag_url, get_team_metadata,
     get_football_team_logo_url, get_football_competition_logo_url,
@@ -326,11 +329,11 @@ def refresh_prediction_statuses(competition_code, match_date, force=False):
     if not competition_code or not match_date_str:
         return 0
 
-    refresh_key = fixture_refresh_cache_key(competition_code, match_date_str)
-    if not force and cache.get(refresh_key):
-        return 0
     if not force and in_web_request():
         # The five-minute live cron job refreshes results; pages only read them.
+        return 0
+    refresh_key = fixture_refresh_cache_key(competition_code, match_date_str)
+    if not force and cache.get(refresh_key):
         return 0
 
     # A short-lived distributed lock prevents overlapping workers from querying
@@ -452,8 +455,23 @@ def get_cached_kickoff_time(competition_code, match_date, home_team, away_team, 
     if kickoff_at:
         return timezone.localtime(kickoff_at).strftime("%H:%M")
     match_date_str = match_date.isoformat() if isinstance(match_date, date) else str(match_date)
-    cached = cache.get(fixture_meta_cache_key(competition_code, match_date_str, home_team, away_team), {})
+    cached = memo_get(fixture_meta_cache_key(competition_code, match_date_str, home_team, away_team)) or {}
     return cached.get("kickoff_time", "")
+
+
+def prefetch_row_cache(predictions):
+    """Batch the per-row cache reads a list page makes (one query, not hundreds)."""
+    keys = []
+    for prediction in predictions:
+        keys.append(team_meta_cache_key(prediction.home_team))
+        keys.append(team_meta_cache_key(prediction.away_team))
+        if not getattr(prediction, "kickoff_at", None):
+            keys.append(fixture_meta_cache_key(
+                prediction.competition, prediction.match_date.isoformat()
+                if isinstance(prediction.match_date, date) else str(prediction.match_date),
+                prediction.home_team, prediction.away_team,
+            ))
+    memo_prefetch(keys)
 
 
 def _normalize_player_name(name):
@@ -1029,6 +1047,9 @@ def top_picks_view(request):
     if label_filter:
         picks = [p for p in picks if p.get("tip") == label_filter]
 
+    prefetch_team_metadata(
+        name for pick in picks for name in (pick.get("home_team"), pick.get("away_team"))
+    )
     enriched_picks = []
     top_pick_model_bundles = {}
     # TopPick's database uniqueness constraint uses raw provider team names.
@@ -1373,6 +1394,7 @@ def build_market_pick_rows(group_key=None, market_name=None, scope_key=None, sor
             refresh_prediction_statuses(competition_code, refresh_date)
     # Read rows after the status refresh, then show each fixture once.
     predictions = dedupe_fixture_rows(predictions)
+    prefetch_row_cache(predictions)
 
     for prediction in predictions:
         competition_code = prediction.competition
@@ -1818,6 +1840,7 @@ def results_view(request):
     matches = dedupe_fixture_rows(
         MatchPrediction.objects.filter(status="FINISHED").order_by('-match_date')
     )
+    prefetch_row_cache(matches)
     for match in matches:
         match.correct = (match.predicted_home_goals is not None and match.predicted_away_goals is not None and
                          ((match.predicted_home_goals > match.predicted_away_goals and match.actual_home_goals > match.actual_away_goals) or
@@ -2201,6 +2224,10 @@ def _clear_combo_cache():
 
 
 def _build_prediction_lookup(prediction_rows):
+    prediction_rows = list(prediction_rows)
+    prefetch_team_metadata(
+        name for row in prediction_rows for name in (row.home_team, row.away_team)
+    )
     rows_by_date = defaultdict(list)
     for prediction_row in prediction_rows:
         rows_by_date[prediction_row.match_date].append((
@@ -2388,6 +2415,7 @@ def build_combo_builder_context(size=5, market_filter="", style="safe"):
     predictions = dedupe_fixture_rows(
         MatchPrediction.objects.select_related("odds").filter(match_date__gte=today).order_by("match_date", "competition", "home_team")
     )
+    prefetch_row_cache(predictions)
     model_bundles = {}
     candidates = []
 
@@ -2825,6 +2853,7 @@ def predictions_view(request):
     # Several providers can store the same real-world fixture under
     # different team aliases or competition labels. Show it once.
     predictions = dedupe_fixture_rows(predictions)
+    prefetch_row_cache(predictions)
     display_data = []
     for prediction in predictions:
         meta_home = get_team_metadata(prediction.home_team, prediction.competition)
@@ -3033,6 +3062,7 @@ def build_correct_score_rows(match_date_str=None):
     predictions = dedupe_fixture_rows(
         predictions.order_by("match_date", "competition", "home_team")
     )
+    prefetch_row_cache(predictions)
     rows = []
 
     def _raw_goal_expectations(prediction):
@@ -3119,6 +3149,7 @@ def build_anytime_scorer_rows(match_date_str=None):
             refresh_prediction_statuses(competition_code, refresh_date)
 
     predictions = dedupe_fixture_rows(predictions.select_related("odds"))
+    prefetch_row_cache(predictions)
 
     def scorer_candidates_for_team(team_name, competition_code):
         if competition_code not in scorer_cache:

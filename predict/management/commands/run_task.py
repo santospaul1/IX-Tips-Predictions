@@ -28,6 +28,7 @@ class Command(BaseCommand):
         "warmform",     # build model bundles -> populate shared team_profiles (recent form)
         "lfrefresh",    # refresh Live-Football-Data season dumps (once/day, quota-bound)
         "grade",        # grade every ungraded past Top Pick (one-off backlog catch-up)
+        "scorers",      # refresh top-scorer lists for leagues playing soon
     )
 
     def add_arguments(self, parser):
@@ -60,6 +61,9 @@ class Command(BaseCommand):
             tasks.refresh_live_match_data()
         elif job == "warmform":
             self._warm_form()
+        elif job == "scorers":
+            refreshed = tasks.refresh_competition_scorers()
+            self.stdout.write(f"[run_task] scorers for {len(refreshed)} competitions: {refreshed}")
         elif job == "lfrefresh":
             self._lf_refresh()
         elif job == "grade":

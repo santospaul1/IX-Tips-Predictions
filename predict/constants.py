@@ -5,6 +5,8 @@ import unicodedata
 from functools import lru_cache
 
 from django.core.cache import cache
+
+from .cache_memo import memo_get, memo_prefetch, memo_set
 from django.conf import settings
 
 from .team_names import FOOTBALL_TEAM_LOGO_ALIASES, canonical_team_key, light_team_key  # noqa: F401
@@ -595,12 +597,17 @@ def _store_team_metadata(key, stored_meta, meta):
     # Every page asks for team metadata many times; with the database cache an
     # unconditional write per call made pages such as Won Slips time out.
     if meta != stored_meta:
-        cache.set(key, meta, timeout=TEAM_METADATA_CACHE_TIMEOUT)
+        memo_set(key, meta, timeout=TEAM_METADATA_CACHE_TIMEOUT)
+
+
+def prefetch_team_metadata(names):
+    """Load cached metadata for many teams with one query (inside a request)."""
+    memo_prefetch(team_meta_cache_key(name) for name in names if name)
 
 
 def get_team_metadata(name, competition_code=None, provider_crest=None):
     key = team_meta_cache_key(name)
-    stored_meta = cache.get(key)
+    stored_meta = memo_get(key)
     meta = stored_meta if stored_meta is not None else {
         "shortName": name, "crest": "", "competition": competition_code,
     }
