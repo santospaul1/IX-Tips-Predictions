@@ -17,6 +17,8 @@ import os
 import re
 import time
 import unicodedata
+
+import requests
 from datetime import date, datetime, timezone as datetime_timezone
 
 from django.core.cache import cache
@@ -212,16 +214,19 @@ def fetch_result_matches_by_date(competition_code, match_date, target_pairs=None
                 match_date=match_date,
             )
             continue
+        if provider_cooling_down(provider):
+            continue
         try:
             matches = _dispatch_explicit_provider(provider, competition_code, match_date) or []
         except Exception as exc:
             record_result_provider_diagnostic(
                 competition_code, provider, "error", error=exc, match_date=match_date,
             )
-            logger.warning(
-                "Result provider %s failed for %s on %s: %s",
-                provider, competition_code, match_date, exc,
-            )
+            if not _note_rate_limit(provider, exc):
+                logger.warning(
+                    "Result provider %s failed for %s on %s: %s",
+                    provider, competition_code, match_date, exc,
+                )
             continue
 
         result_count = 0
@@ -313,6 +318,41 @@ def _supplement_season_matches(provider, competition_code):
             from .rsssf import current_matches
             return current_matches(competition_code)
     return []
+
+
+PROVIDER_COOLDOWN_DEFAULT = 15 * 60
+PROVIDER_COOLDOWN_MAX = 6 * 60 * 60
+
+
+def _cooldown_key(provider):
+    return f"provider_cooldown::{provider}"
+
+
+def provider_cooling_down(provider):
+    """True while a provider that answered 429 Too Many Requests rests."""
+    try:
+        return cache.get(_cooldown_key(provider)) is True
+    except Exception:
+        return False
+
+
+def _note_rate_limit(provider, exc):
+    """Start a cooldown when a provider answered 429. Returns True if it did."""
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) != 429:
+        return False
+    seconds = PROVIDER_COOLDOWN_DEFAULT
+    try:
+        seconds = int((response.headers or {}).get("Retry-After") or seconds)
+    except (TypeError, ValueError):
+        pass
+    seconds = max(60, min(PROVIDER_COOLDOWN_MAX, seconds))
+    _diagnostic_cache_set(_cooldown_key(provider), True, timeout=seconds)
+    logger.warning(
+        "Provider %s is rate limiting requests (429); skipping it for %s minutes",
+        provider, seconds // 60,
+    )
+    return True
 
 
 def _team_key(value):
@@ -528,6 +568,13 @@ def fetch_fixture_matches_by_date(api_key, competition_code, match_date):
             logger.warning("Fixture provider %s not configured for %s: %s", provider, competition_code, reason)
             continue
 
+        if provider_cooling_down(provider):
+            record_provider_diagnostic(
+                competition_code, provider, "error",
+                error="Rate limited (429); cooling down", match_date=match_date,
+            )
+            continue
+
         provider_started = time.monotonic()
         try:
             matches = _dispatch_explicit_provider(provider, competition_code, match_date)
@@ -540,10 +587,20 @@ def fetch_fixture_matches_by_date(api_key, competition_code, match_date):
                 competition_code, provider, "error",
                 error=exc, match_date=match_date,
             )
-            logger.exception(
-                "Fixture provider %s failed for %s on %s",
-                provider, competition_code, match_date,
-            )
+            if _note_rate_limit(provider, exc):
+                continue
+            if isinstance(exc, requests.RequestException):
+                # Network/HTTP failures are expected from free feeds: one line,
+                # not a traceback per competition and date.
+                logger.warning(
+                    "Fixture provider %s failed for %s on %s: %s",
+                    provider, competition_code, match_date, exc,
+                )
+            else:
+                logger.exception(
+                    "Fixture provider %s failed for %s on %s",
+                    provider, competition_code, match_date,
+                )
             continue
 
         valid_count = sum(1 for match in (matches or []) if _fixture_key(match) is not None)
@@ -691,8 +748,9 @@ def reconcile_provider_fixtures(competition_code, match_date, matches):
     * If this fetch came from a higher-ranked provider, stored rows that a
       lower-ranked provider added (and that have not started) are removed
       unless they are the same fixture. Rows with no recorded provider
-      (stored before providers were recorded) are treated the same way, but
-      only by the main provider, never by a fallback.
+      (stored before providers were recorded) are replaced the same way by
+      whichever provider supplies the date; if the main provider covers the
+      date later, it replaces that provider's rows in turn.
 
     Past dates, started or finished matches, graded picks and supplements
     are never touched. Returns the matches that should be saved.
@@ -723,10 +781,6 @@ def reconcile_provider_fixtures(competition_code, match_date, matches):
         return order.index(name) if name in order else len(order)
 
     current_rank = rank(provider)
-    main_rank = next(
-        (index for index, name in enumerate(order) if provider_configuration(name, competition_code)[0]),
-        0,
-    )
 
     def identity(home, away):
         return fixture_identity_key(day, home, away, competition_code)
@@ -768,9 +822,7 @@ def reconcile_provider_fixtures(competition_code, match_date, matches):
             # Same fixture: drop it only when a better-ranked row of the same
             # fixture is stored too (two copies of one match).
             return row_rank > best_rank[key]
-        if row.source_provider:
-            return row_rank > current_rank
-        return current_rank <= main_rank
+        return row_rank > current_rank
 
     removed = [row for row in rows if superseded(row)]
     for row in removed:

@@ -199,6 +199,26 @@ class CrossProviderDuplicateCleanupTests(TestCase):
         self.assertEqual(TopPick.objects.count(), 1)
         self.assertTrue(TopPick.objects.get().is_correct)
 
+    def test_keep_first_published_resolves_conflicting_graded_copies(self):
+        first = TopPick.objects.create(
+            match_date=self.day, home_team="Arsenal FC", away_team="Chelsea FC",
+            variant="1", tip="1", confidence=70, is_correct=False, actual_tip="X",
+        )
+        TopPick.objects.create(
+            match_date=self.day, home_team="Arsenal", away_team="Chelsea",
+            variant="1", tip="Home Win Either Half", confidence=80, is_correct=True, actual_tip="X",
+        )
+
+        preview = StringIO()
+        call_command("audit_duplicate_fixtures", "--include-cross-competition",
+                     "--keep-first-published", stdout=preview)
+        self.assertIn("Top Pick groups --apply will clean: 1; will skip: 0.", preview.getvalue())
+        self.assertEqual(TopPick.objects.count(), 2)
+
+        call_command("audit_duplicate_fixtures", "--apply", "--include-cross-competition",
+                     "--keep-first-published", stdout=StringIO())
+        self.assertEqual(list(TopPick.objects.values_list("pk", flat=True)), [first.pk])
+
     def test_preview_names_score_conflicts_it_will_skip(self):
         first = self.create("a", "PL", "Arsenal FC", "Chelsea FC")
         second = self.create("b", "PL", "Arsenal", "Chelsea")

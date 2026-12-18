@@ -188,6 +188,18 @@ def _af_get(path, params=None):
 
     headers = {"x-apisports-key": AF_KEY}
     params = dict(params or {})
+    season = params.get("season")
+    blocked_key = f"af_plan_blocked_season::{season}" if season else None
+    if blocked_key and cache.get(blocked_key):
+        # The free plan rejects this season; asking again only repeats the
+        # same error for every league and date.
+        _record_af_request_health({
+            "status": "error",
+            "last_error": f"API-Football plan has no access to season {season}",
+            "checked_at": timezone.now().isoformat(),
+            "endpoint": path,
+        })
+        return []
     # The provider's used endpoints do not accept a page parameter.
     # Sending it causes API-Football to reject the whole request.
     request_error = None
@@ -210,7 +222,15 @@ def _af_get(path, params=None):
 
     if data.get("errors"):
         request_error = str(data["errors"])[:500]
-        logger.warning("API-Football returned errors for %s: %s", path, data["errors"])
+        errors = data["errors"]
+        if blocked_key and isinstance(errors, dict) and errors.get("plan"):
+            cache.set(blocked_key, True, timeout=12 * 60 * 60)
+            logger.warning(
+                "API-Football plan has no access to season %s; skipping that season for 12 hours: %s",
+                season, errors.get("plan"),
+            )
+        else:
+            logger.warning("API-Football returned errors for %s: %s", path, errors)
 
     results = [] if request_error else (data.get("response", []) or [])
 

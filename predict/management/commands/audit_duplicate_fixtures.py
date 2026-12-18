@@ -52,6 +52,14 @@ class Command(BaseCommand):
             help="Limit the audit to one competition code.",
         )
         parser.add_argument(
+            "--keep-first-published", action="store_true",
+            help=(
+                "For duplicate Top Picks whose graded copies disagree (e.g. one "
+                "match picked twice with different tips), keep the copy that was "
+                "published first and remove the others."
+            ),
+        )
+        parser.add_argument(
             "--include-cross-competition", action="store_true",
             help=(
                 "Also merge one real fixture stored by different providers under "
@@ -152,7 +160,16 @@ class Command(BaseCommand):
 
         top_pick_duplicates = self._top_pick_duplicates() if include_cross else []
         if include_cross:
-            skipped_picks = [picks for picks in top_pick_duplicates if _graded_copies_disagree(picks)]
+            keep_first = options.get("keep_first_published")
+            conflicting_picks = [picks for picks in top_pick_duplicates if _graded_copies_disagree(picks)]
+            skipped_picks = [] if keep_first else conflicting_picks
+            for picks in conflicting_picks if keep_first else []:
+                first = min(picks, key=lambda pick: pick.pk)
+                self.stdout.write(
+                    f"Will keep first-published Top Pick id={first.pk} tip={first.tip} "
+                    f"correct={first.is_correct}; remove "
+                    + ", ".join(f"id={p.pk} tip={p.tip}" for p in picks if p.pk != first.pk)
+                )
             self.stdout.write(
                 f"Duplicate Top Pick groups: {len(top_pick_duplicates)}; redundant picks: "
                 f"{sum(len(picks) - 1 for picks in top_pick_duplicates)}."
@@ -285,6 +302,14 @@ class Command(BaseCommand):
 
             deleted_picks = 0
             for picks in top_pick_duplicates:
+                if _graded_copies_disagree(picks) and options.get("keep_first_published"):
+                    # Asked for: the pick shown first is the published record.
+                    first = min(picks, key=lambda pick: pick.pk)
+                    for pick in picks:
+                        if pick.pk != first.pk:
+                            pick.delete()
+                            deleted_picks += 1
+                    continue
                 if _graded_copies_disagree(picks):
                     # Graded copies with different outcomes are conflicting
                     # history; leave them for a person to resolve. Copies that

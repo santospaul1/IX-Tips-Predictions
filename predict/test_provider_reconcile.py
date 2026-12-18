@@ -79,15 +79,29 @@ class ReconcileProviderFixturesTests(TestCase):
         self.assertEqual(result, [incoming[0]])
         self.assertEqual(MatchPrediction.objects.count(), 1)
 
-    def test_fallback_never_removes_rows_without_a_recorded_provider(self, *_):
-        legacy = self.row("a", "Karlsruher", "Dynamo Dresden")
+    def test_fallback_replaces_unrecorded_rows_when_main_never_covered_the_date(self, *_):
+        # Production case: two leftover sets from different fallbacks, no
+        # provider recorded, and the main feed does not cover the date.
+        self.row("a", "FC St. Pauli", "Hertha BSC")
+        self.row("b", "St. Pauli", "Hertha Berlin")
 
         result = reconcile_provider_fixtures(
-            "BL2", self.day.isoformat(), [fixture("Bochum", "Magdeburg", "AF", self.day)],
+            "BL2", self.day.isoformat(), [fixture("FC St. Pauli", "Hertha BSC", "AF", self.day)],
         )
 
         self.assertEqual(len(result), 1)
-        self.assertTrue(MatchPrediction.objects.filter(pk=legacy.pk).exists())
+        self.assertEqual(
+            list(MatchPrediction.objects.values_list("away_team", flat=True)), ["Hertha BSC"],
+        )
+
+    def test_fallback_keeps_rows_of_a_higher_ranked_provider(self, *_):
+        main = self.row("a", "Karlsruher", "Dynamo Dresden", "FD")
+
+        reconcile_provider_fixtures(
+            "BL2", self.day.isoformat(), [fixture("Bochum", "Magdeburg", "AF", self.day)],
+        )
+
+        self.assertTrue(MatchPrediction.objects.filter(pk=main.pk).exists())
 
     def test_fallback_used_when_main_provider_never_covered_the_date(self, *_):
         incoming = [fixture("Bochum", "Magdeburg", "AF", self.day)]
@@ -123,3 +137,57 @@ class ProviderTaggingTests(TestCase):
         match = fixture("A", "B", "UK", day, predicted_home_goals=1, predicted_away_goals=0)
         saved = save_predictions([match], match_date=day.isoformat(), competition_code="BL2")
         self.assertEqual(saved[0].source_provider, "UK")
+
+
+class RateLimitCooldownTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.delete("provider_cooldown::SE")
+        cache.delete("provider_cooldown::FD")
+
+    def test_429_puts_provider_to_rest_and_next_provider_is_used(self):
+        import requests
+
+        day = timezone.localdate() + timedelta(days=1)
+        response = requests.Response()
+        response.status_code = 429
+        response.headers["Retry-After"] = "120"
+        limited = requests.HTTPError("429 Client Error", response=response)
+        raw = {"homeTeam": {"name": "A"}, "awayTeam": {"name": "B"},
+               "utcDate": f"{day.isoformat()}T15:00:00Z"}
+
+        def dispatch(provider, *_):
+            if provider == "SE":
+                raise limited
+            return [raw]
+
+        with patch.object(fixture_sources, "_provider_order", return_value=["SE", "FD"]), \
+                patch.object(fixture_sources, "provider_configuration", return_value=(True, "")), \
+                patch.object(fixture_sources, "_dispatch_explicit_provider", side_effect=dispatch) as calls:
+            first = fixture_sources.fetch_fixture_matches_by_date(None, "TZA", day.isoformat())
+            second = fixture_sources.fetch_fixture_matches_by_date(None, "TZA", day.isoformat())
+
+        self.assertEqual([m["_source_provider"] for m in first + second], ["FD", "FD"])
+        self.assertTrue(fixture_sources.provider_cooling_down("SE"))
+        # SE asked once; the second fetch skipped it during the cooldown.
+        self.assertEqual([c.args[0] for c in calls.call_args_list], ["SE", "FD", "FD"])
+
+
+class ApiFootballPlanBlockTests(TestCase):
+    def test_plan_error_blocks_that_season_without_more_requests(self):
+        from django.core.cache import cache
+        from predict import providers
+
+        cache.delete("af_plan_blocked_season::2026")
+        reply = type("R", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {"errors": {"plan": "Free plans do not have access to this season"}},
+        })()
+        with patch.object(providers, "AF_KEY", "key"), \
+                patch.object(providers.requests, "get", return_value=reply) as get:
+            self.assertEqual(providers._af_get("leagues", {"search": "X", "season": 2026}), [])
+            self.assertEqual(providers._af_get("fixtures", {"league": 1, "season": 2026}), [])
+            self.assertEqual(get.call_count, 1)
+            self.assertTrue(providers._af_request_failed("fixtures"))
+            providers._af_get("fixtures", {"league": 1, "season": 2023})
+            self.assertEqual(get.call_count, 2)  # other seasons still asked
