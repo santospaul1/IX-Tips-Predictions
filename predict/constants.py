@@ -521,7 +521,23 @@ def _football_logo_url(country_slug, item):
 
 
 
+_RESERVE_SIDE = re.compile(r"^(?:jong)\s+(?P<a>.+)$|^(?P<b>.+?)\s+(?:ii|b|u21|u23|2)$", re.IGNORECASE)
+
+
 def get_football_team_logo_url(team_name, competition_code=None):
+    url = _club_logo_url(team_name, competition_code)
+    if url:
+        return url
+    # Reserve sides ("Jong Ajax", "Real Sociedad II") wear the first team's
+    # crest and are rarely in the catalogue themselves. Logo only: their
+    # identity for de-duplication stays separate from the first team.
+    reserve = _RESERVE_SIDE.match(str(team_name or "").strip())
+    if reserve:
+        return _club_logo_url(reserve.group("a") or reserve.group("b"), competition_code)
+    return None
+
+
+def _club_logo_url(team_name, competition_code=None):
     key = _normalize_football_logo_name(team_name)
     if not key:
         return None
@@ -535,11 +551,40 @@ def get_football_team_logo_url(team_name, competition_code=None):
         )
         if chosen or country_matches:
             return _football_logo_url(*chosen) if chosen else None
+        short_form = _short_form_logo_match(team_name, country_slug)
+        if short_form:
+            return _football_logo_url(country_slug, short_form)
 
     # International cups and unknown competition codes: only use a global
     # result when the normalized team name is unambiguous across countries.
     chosen = _resolve_logo_tie(team_name, key, globally.get(key, []))
     return _football_logo_url(*chosen) if chosen else None
+
+
+@lru_cache(maxsize=4096)
+def _short_form_logo_match(team_name, country_slug):
+    """The one catalogue club in country_slug that team_name abbreviates, if any."""
+    from .team_names import short_form_matches
+
+    by_country, _ = _football_logo_indexes()
+    found = {}
+    for items in by_country.get(country_slug, {}).values():
+        for item in items:
+            if short_form_matches(team_name, item.get("name")):
+                found[item["slug"]] = item
+                if len(found) > 1:
+                    return None
+    return next(iter(found.values()), None)
+
+
+def _plain_team_words(name):
+    from .team_names import GENERIC_TEAM_TOKENS
+
+    return " ".join(
+        token for token in light_team_key(name).split()
+        # "1." as in "1. FC" is noise; squad numbers such as "23" are kept.
+        if token not in GENERIC_TEAM_TOKENS and token != "1"
+    )
 
 
 def _resolve_logo_tie(team_name, key, candidates):
@@ -553,8 +598,17 @@ def _resolve_logo_tie(team_name, key, candidates):
     if len(candidates) == 1:
         return candidates[0]
     wanted = light_team_key(team_name)
-    if not candidates or wanted == key:
+    if not candidates:
         return None
+    if wanted == key:
+        # A bare name ("Tokyo") still settles a tie when exactly one entry is
+        # that name plus only generic words ("FC Tokyo", not "Tokyo 23 FC",
+        # whose squad number the key drops).
+        plain = [
+            candidate for candidate in candidates
+            if _plain_team_words(candidate[1].get("name")) == key
+        ]
+        return plain[0] if len(plain) == 1 else None
     exact = [
         candidate for candidate in candidates
         if light_team_key(candidate[1].get("name")) == wanted

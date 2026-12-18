@@ -105,3 +105,38 @@ class RecentFormLookupTests(SimpleTestCase):
         profiles = {utils._normalize_team_lookup_value("SV Werder Bremen"): {"overall_points": [0, 1, 3, 3, 3, 1]}}
         with mock.patch.object(utils.cache, "get", return_value=profiles):
             self.assertEqual(utils.get_team_recent_form("Bremen", "BL1"), ["D", "W", "W", "W", "D"])
+
+
+class ShortFormLogoTests(SimpleTestCase):
+    def test_initials_truncations_and_bare_towns_find_the_club(self):
+        from predict.team_names import short_form_matches
+
+        self.assertTrue(short_form_matches("S. Wednesday", "Sheffield Wednesday"))
+        self.assertTrue(short_form_matches("Y. F. Marinos", "Yokohama F. Marinos"))
+        self.assertTrue(short_form_matches("S. W. Mannheim", "SV Waldhof Mannheim"))
+        self.assertTrue(short_form_matches("SV Wehen Wies…", "SV Wehen Wiesbaden"))
+        self.assertTrue(short_form_matches("Kyoto", "Kyoto Sanga"))
+        self.assertTrue(short_form_matches("H. &. Richmond", "Hampton &amp; Richmond Borough"))
+
+    def test_loose_or_wrong_forms_are_rejected(self):
+        from predict.team_names import short_form_matches
+
+        self.assertFalse(short_form_matches("S. Wednesday", "Sheffield United"))
+        self.assertFalse(short_form_matches("Utd", "Leeds United"))  # no distinctive word
+        self.assertFalse(short_form_matches("W. Kickers", "Stuttgarter Kickers"))
+        self.assertFalse(short_form_matches("Chiba", "Chiba Lotte Marines Baseball Club Tokyo"))
+
+    def test_crests_resolve_for_short_provider_names(self):
+        for name, competition in (
+            ("S. Wednesday", "ENG2"), ("K. Antlers", "JPN"), ("Chelmsford", "ENG6S"),
+            ("Weston-super-…", "ENG6S"), ("TNS", "WAL1"), ("Connahs Q", "WAL1"),
+            ("Tokyo", "JPN"), ("Jong Ajax", "NED2"),
+        ):
+            self.assertTrue(get_football_team_logo_url(name, competition), name)
+
+    def test_ambiguous_short_names_get_no_crest(self):
+        self.assertIsNone(get_football_team_logo_url("H. Town", "ENG2"))
+        self.assertIsNone(get_football_team_logo_url("Frankfurt", "BL1"))
+
+    def test_html_entities_in_catalogue_names_are_decoded(self):
+        self.assertEqual(canonical_team_key("Queen&#39;s Park"), canonical_team_key("Queen's Park"))

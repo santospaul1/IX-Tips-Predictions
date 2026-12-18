@@ -10,6 +10,7 @@ The key is applied to both sides of a comparison, including the logo
 catalogue's own names, so aliases only need to say which spellings belong
 together, not match any particular stored spelling.
 """
+import html
 import re
 import unicodedata
 from functools import lru_cache
@@ -34,6 +35,7 @@ _TOKEN_EXPANSIONS = {
     "rov": "rovers",
     "ath": "athletic",
     "wand": "wanderers",
+    "dep": "deportivo",
 }
 
 _TRANSLITERATIONS = str.maketrans({
@@ -89,6 +91,13 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "norwich": "norwich city",
     "preston ne": "preston north end",
     "mk dons": "milton keynes dons",
+    "dag and red": "dagenham and redbridge",
+    # Short forms one fixture feed uses (initial + common word, too vague
+    # for the short-form rule).
+    "p. utd": "peterborough united",
+    "s. county": "stockport county",
+    "n. town": "northampton town",
+    "f. g. rov": "forest green rovers",
     # Spain
     "athletic": "athletic bilbao",
     "athletic club": "athletic bilbao",
@@ -138,6 +147,7 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "cottbus": "energie cottbus",
     "e cottbus": "energie cottbus",
     "a bielefeld": "arminia bielefeld",
+    "dsc arminia b": "arminia bielefeld",
     "bielefeld": "arminia bielefeld",
     # France
     "psg": "psg",
@@ -177,6 +187,8 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "oh leuven": "oud heverlee leuven",
     "r charleroi": "charleroi",
     "sint truidense": "sint truidense vv",
+    "waasland beve": "beveren",
+    "waasland beveren": "beveren",
     "gent": "kaa gent",
     "union sg": "union saint gilloise",
     "celtic fc": "celtic",
@@ -189,6 +201,15 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "galatasaray istanbul": "galatasaray",
     "trabzonspor": "trabzonspor",
     "goztepe": "goztepe izmir",
+    "amedspor": "amed sfk",
+    "a tripoli": "asteras tripolis",
+    "asteras tripoli": "asteras tripolis",
+    "lok zagreb": "lokomotiva zagreb",
+    "hamkam": "hamarkameratene",
+    # Wales
+    "tns": "the new saints",
+    "connahs q": "connah s quay nomads",
+    "connahs quay": "connah s quay nomads",
     "olympiakos": "olympiacos",
     "aek": "aek athens",
     "paok": "paok",
@@ -229,6 +250,10 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "new york city fc": "new york city football club",
     "yokohama marinos": "yokohama f marinos",
     "urawa": "urawa reds",
+    "ur diamonds": "urawa reds",
+    "w. s. wand": "western sydney wanderers",
+    "urawa red diamonds": "urawa reds",
+    "jef united ichih": "jef united chiba",
 }
 
 # Spellings used by fixture/result providers and model training data.
@@ -277,8 +302,15 @@ PROVIDER_TEAM_ALIASES = {
 }
 
 
+def _fold(name):
+    # Catalogue names can carry HTML entities ("Connah&#39;s Quay").
+    value = unicodedata.normalize("NFKD", html.unescape(str(name or ""))).casefold()
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    return value.translate(_TRANSLITERATIONS).replace("&", " and ")
+
+
 def _team_tokens(name):
-    value = unicodedata.normalize("NFKD", str(name or "")).casefold()
+    value = unicodedata.normalize("NFKD", html.unescape(str(name or ""))).casefold()
     value = "".join(char for char in value if not unicodedata.combining(char))
     value = value.translate(_TRANSLITERATIONS).replace("&", " and ")
     # \w keeps non-Latin scripts (e.g. Arabic names) instead of erasing them.
@@ -352,3 +384,89 @@ def team_alias_groups():
     for member, root in _alias_representatives().items():
         groups.setdefault(root, set()).add(member)
     return {root: members for root, members in groups.items() if len(members) > 1}
+
+
+# ---------------------------------------------------------------------------
+# Short-form matching (crest lookup only)
+#
+# Some feeds abbreviate names to fit a column: "A. Bielefeld", "S. Wednesday",
+# "Y. F. Marinos", "Waasland-Beve…", or give the bare town ("Kyoto" for
+# Kyoto Sanga). These never reach the exact key. The rule below accepts a
+# catalogue club only when it is the single club in that league's country
+# the short form can describe; anything ambiguous returns no match.
+
+_ELLIPSIS = ("…", "...")
+
+# Words shared by many clubs; matching one of them proves nothing.
+_WEAK_TEAM_WORDS = frozenset({
+    "united", "city", "town", "athletic", "rovers", "wanderers", "county",
+    "borough", "albion", "real", "sporting", "deportivo", "racing", "inter",
+    "rangers", "stars", "and", "the", "saint", "st", "jong", "reserves",
+})
+
+
+def _short_form_tokens(name):
+    """Tokens of a provider name, initials kept separate; None if unusable."""
+    raw = str(name or "").strip()
+    truncated = raw.endswith(_ELLIPSIS)
+    for mark in _ELLIPSIS:
+        raw = raw.rstrip(mark).rstrip(".")
+    tokens = re.sub(r"[\W_]+", " ", _fold(raw)).split()
+    tokens = [_TOKEN_EXPANSIONS.get(token, token) for token in tokens]
+    tokens = [
+        token for token in tokens
+        if not _is_noise_number(token)
+        and (len(token) == 1 or token not in GENERIC_TEAM_TOKENS)
+    ]
+    return tokens, truncated
+
+
+def _catalogue_tokens(name):
+    tokens = re.sub(r"[\W_]+", " ", _fold(name)).split()
+    return [_TOKEN_EXPANSIONS.get(token, token) for token in tokens if not _is_noise_number(token)]
+
+
+def short_form_matches(provider_name, catalogue_name):
+    """True when provider_name is a plausible short form of catalogue_name.
+
+    Every provider token must match a catalogue token, in order: an initial
+    matches a word starting with that letter, the last word of a truncated
+    name matches as a prefix, any other word must be equal. At least one
+    real word must match in full, and at most two distinctive catalogue
+    words may be left over ("Kyoto" -> "Kyoto Sanga").
+    """
+    tokens, truncated = short_form_tokens_cached(provider_name)
+    target = _catalogue_tokens(catalogue_name)
+    if not tokens or not target:
+        return False
+    position = 0
+    solid_match = False
+    used = set()
+    for index, token in enumerate(tokens):
+        last = index == len(tokens) - 1
+        while position < len(target):
+            word = target[position]
+            position += 1
+            if len(token) == 1:
+                hit = word.startswith(token)
+            elif last and truncated:
+                hit = word.startswith(token) and len(token) >= 3
+                solid_match = solid_match or (hit and len(token) >= 4 and word not in _WEAK_TEAM_WORDS)
+            else:
+                hit = word == token
+                solid_match = solid_match or (hit and len(token) >= 3 and word not in _WEAK_TEAM_WORDS)
+            if hit:
+                used.add(position - 1)
+                break
+        else:
+            return False
+    leftover = [
+        word for index, word in enumerate(target)
+        if index not in used and word not in GENERIC_TEAM_TOKENS
+    ]
+    return solid_match and len(leftover) <= 2
+
+
+@lru_cache(maxsize=8192)
+def short_form_tokens_cached(name):
+    return _short_form_tokens(name)
