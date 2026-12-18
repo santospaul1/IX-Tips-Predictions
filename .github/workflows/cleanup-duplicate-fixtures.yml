@@ -12,6 +12,11 @@ on:
         required: true
         type: boolean
         default: true
+      keep_first_published:
+        description: 'For duplicate Top Picks with different tips, keep the one published first and remove the others'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +55,9 @@ jobs:
           AUDIT_ARGS=()
           if [[ "${{ inputs.include_cross_competition }}" == "true" ]]; then
             AUDIT_ARGS+=(--include-cross-competition)
+          fi
+          if [[ "${{ inputs.keep_first_published }}" == "true" ]]; then
+            AUDIT_ARGS+=(--keep-first-published)
           fi
 
           COMPOSE=(docker compose --project-name ix_tips --project-directory "$PROJECT_DIR" -f "$PROJECT_DIR/docker-compose.yml")
