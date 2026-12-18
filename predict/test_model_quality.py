@@ -43,3 +43,44 @@ class ScorelineDistributionTests(TestCase):
         self.assertEqual(first, second)
         self.assertEqual(len(first), 2)
         self.assertTrue(all(isinstance(goals, int) and goals >= 0 for goals in first))
+
+
+class ScorelineOutlookTests(TestCase):
+    """Tips come from outcome probabilities, not from the modal exact score."""
+
+    def test_favourite_is_tipped_even_when_one_all_is_the_likeliest_score(self):
+        from predict.utils import scoreline_outlook, _poisson_best_scoreline
+        self.assertEqual(_poisson_best_scoreline(1.45, 1.10, seed="mode"), (1, 1))
+        outlook = scoreline_outlook(1.45, 1.10)
+        self.assertEqual(outlook["tip"], "H")
+        self.assertGreater(outlook["home_goals"], outlook["away_goals"])
+
+    def test_score_always_agrees_with_tip(self):
+        from predict.utils import scoreline_outlook
+        for home, away in ((0.6, 0.6), (2.6, 0.4), (0.8, 2.5), (1.9, 1.4), (1.1, 1.05)):
+            with self.subTest(home=home, away=away):
+                o = scoreline_outlook(home, away)
+                h, a = o["home_goals"], o["away_goals"]
+                expected = "H" if h > a else "A" if h < a else "D"
+                self.assertEqual(o["tip"], expected)
+                self.assertAlmostEqual(sum(o["probabilities"].values()), 1.0, places=6)
+
+    def test_draw_is_tipped_when_it_is_the_most_likely_outcome(self):
+        from predict.utils import scoreline_outlook
+        o = scoreline_outlook(0.55, 0.55)
+        self.assertEqual(o["tip"], "D")
+        self.assertEqual((o["home_goals"], o["away_goals"]), (0, 0))
+
+    def test_calibrated_probabilities_decide_the_tip(self):
+        from predict.utils import scoreline_outlook
+        o = scoreline_outlook(1.6, 1.0, calibrated={"H": 0.30, "D": 0.20, "A": 0.50})
+        self.assertEqual(o["tip"], "A")
+        self.assertLess(o["home_goals"], o["away_goals"])
+
+    def test_markets_follow_probabilities(self):
+        from predict.utils import scoreline_outlook
+        open_game = scoreline_outlook(1.9, 1.5)
+        self.assertGreater(open_game["p_over_2_5"], 0.5)
+        self.assertGreater(open_game["p_btts"], 0.5)
+        tight_game = scoreline_outlook(0.8, 0.7)
+        self.assertLess(tight_game["p_over_2_5"], 0.5)

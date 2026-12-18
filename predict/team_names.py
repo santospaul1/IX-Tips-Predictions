@@ -27,6 +27,15 @@ GENERIC_TEAM_TOKENS = frozenset({
     "de", "da", "del", "do", "dos", "das",
 })
 
+# Short forms some providers use for common words ("Leeds Utd", "Bristol
+# Rov", "Wigan Ath"). Expanded whole-token only, before generic tokens drop.
+_TOKEN_EXPANSIONS = {
+    "utd": "united",
+    "rov": "rovers",
+    "ath": "athletic",
+    "wand": "wanderers",
+}
+
 _TRANSLITERATIONS = str.maketrans({
     "ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "đ": "d", "ł": "l", "ı": "i", "þ": "th",
 })
@@ -73,6 +82,13 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "oxford": "oxford united",
     "bristol rovers fc": "bristol rovers",
     "notts": "notts county",
+    "leeds": "leeds united",
+    "wolverhampton": "wolverhampton wanderers",
+    "birmingham": "birmingham city",
+    "charlton": "charlton athletic",
+    "norwich": "norwich city",
+    "preston ne": "preston north end",
+    "mk dons": "milton keynes dons",
     # Spain
     "athletic": "athletic bilbao",
     "athletic club": "athletic bilbao",
@@ -89,6 +105,7 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "sporting gijon": "sporting gijon",
     "real valladolid cf": "real valladolid",
     "racing de santander": "racing santander",
+    "sport gijon": "sporting gijon",
     # Italy
     "ac milan": "milan",
     "internazionale": "inter",
@@ -114,6 +131,14 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "fc koln": "cologne",
     "st pauli": "st pauli",
     "wolfsburg": "wolfsburg",
+    "bremen": "werder bremen",
+    "hsv": "hamburger sv",
+    "hamburg": "hamburger sv",
+    "hertha berlin": "hertha bsc",
+    "cottbus": "energie cottbus",
+    "e cottbus": "energie cottbus",
+    "a bielefeld": "arminia bielefeld",
+    "bielefeld": "arminia bielefeld",
     # France
     "psg": "psg",
     "paris saint germain": "psg",
@@ -133,6 +158,8 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "fc twente": "twente",
     "heerenveen": "sc heerenveen",
     "nec": "n e c nijmegen",
+    "sittard": "fortuna sittard",
+    "sparta": "sparta rotterdam",
     # Portugal
     "sporting lisbon": "sporting cp",
     "sporting clube de portugal": "sporting cp",
@@ -146,6 +173,10 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "antwerp": "royal antwerp",
     "club brugge kv": "club brugge",
     "genk": "krc genk",
+    "racing genk": "krc genk",
+    "oh leuven": "oud heverlee leuven",
+    "r charleroi": "charleroi",
+    "sint truidense": "sint truidense vv",
     "gent": "kaa gent",
     "union sg": "union saint gilloise",
     "celtic fc": "celtic",
@@ -157,6 +188,7 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "fenerbahce istanbul": "fenerbahce",
     "galatasaray istanbul": "galatasaray",
     "trabzonspor": "trabzonspor",
+    "goztepe": "goztepe izmir",
     "olympiakos": "olympiacos",
     "aek": "aek athens",
     "paok": "paok",
@@ -258,7 +290,7 @@ def _team_tokens(name):
             merged[-1] = (merged[-1][0] + token, True)
         else:
             merged.append((token, len(token) == 1 and token.isalpha()))
-    return [token for token, _ in merged]
+    return [_TOKEN_EXPANSIONS.get(token, token) for token, _ in merged]
 
 
 def light_team_key(name):

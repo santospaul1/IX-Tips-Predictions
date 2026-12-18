@@ -2135,6 +2135,82 @@ def _poisson_best_scoreline(home_rate, away_rate, seed=None):
     return scores[-1]
 
 
+def _scoreline_grid(home_rate, away_rate, rho=-0.08):
+    """Normalised P(home=h, away=a), with the same Dixon-Coles low-score
+    correction as _poisson_best_scoreline."""
+    from math import exp, factorial as _fac
+    home_rate = max(float(home_rate), 0.01)
+    away_rate = max(float(away_rate), 0.01)
+    max_goals = min(12, max(8, int(math.ceil(max(home_rate, away_rate) + 5))))
+    grid = {}
+    for h in range(max_goals + 1):
+        ph = exp(-home_rate) * home_rate ** h / _fac(h)
+        for a in range(max_goals + 1):
+            p = ph * exp(-away_rate) * away_rate ** a / _fac(a)
+            if h == 0 and a == 0:
+                p *= max(0.05, 1.0 - home_rate * away_rate * rho)
+            elif h == 0 and a == 1:
+                p *= max(0.05, 1.0 + home_rate * rho)
+            elif h == 1 and a == 0:
+                p *= max(0.05, 1.0 + away_rate * rho)
+            elif h == 1 and a == 1:
+                p *= max(0.05, 1.0 - rho)
+            grid[(h, a)] = p
+    total = sum(grid.values()) or 1.0
+    return {score: p / total for score, p in grid.items()}
+
+
+def scoreline_outlook(home_rate, away_rate, calibrated=None):
+    """The match prediction derived from expected goals.
+
+    The tip is the outcome (H/D/A) with the highest probability, using the
+    calibrated probabilities when the model has them. The displayed score is
+    the most likely score *within that outcome*, so the score and the tip
+    always agree. Taking the single most likely exact score instead (and
+    reading the tip off it) turns most matches into 1-1, 1-0 or 0-0: with
+    expected goals of 1-2 per side, each side's most likely tally is 0 or 1,
+    so draws were tipped for ~60% of matches although they are the most
+    likely outcome for only ~5%.
+
+    Market flags come from probabilities too: Over 2.5 means P(3+ goals) is
+    above one half, not that the single most likely score has 3 goals.
+    """
+    grid = _scoreline_grid(home_rate, away_rate)
+    p_home = sum(p for (h, a), p in grid.items() if h > a)
+    p_draw = sum(p for (h, a), p in grid.items() if h == a)
+    p_away = max(0.0, 1.0 - p_home - p_draw)
+    probs = {"H": p_home, "D": p_draw, "A": p_away}
+    if calibrated:
+        merged = {k: max(0.0, float(calibrated.get(k, probs[k]))) for k in probs}
+        total = sum(merged.values())
+        if total > 0:
+            probs = {k: v / total for k, v in merged.items()}
+
+    tip = max(("H", "D", "A"), key=lambda k: probs[k])
+    in_outcome = {
+        "H": lambda h, a: h > a,
+        "D": lambda h, a: h == a,
+        "A": lambda h, a: h < a,
+    }[tip]
+    score = max(
+        (score for score in grid if in_outcome(*score)),
+        key=lambda score: grid[score],
+    )
+    p_over_1_5 = sum(p for (h, a), p in grid.items() if h + a >= 2)
+    p_over_2_5 = sum(p for (h, a), p in grid.items() if h + a >= 3)
+    p_btts = sum(p for (h, a), p in grid.items() if h > 0 and a > 0)
+    return {
+        "tip": tip,
+        "result": {"H": "Home Win", "D": "Draw", "A": "Away Win"}[tip],
+        "home_goals": score[0],
+        "away_goals": score[1],
+        "probabilities": probs,
+        "p_over_1_5": p_over_1_5,
+        "p_over_2_5": p_over_2_5,
+        "p_btts": p_btts,
+    }
+
+
 def predict_match_outcome(home_team, away_team, models, label_encoder=None):
     """
     Given home/away names, and tuple (model_home, model_away, maybe_features),
@@ -2235,15 +2311,6 @@ def predict_match_outcome(home_team, away_team, models, label_encoder=None):
         raw_h = raw_h * (1 - w_h) + elo_exp_h * w_h
         raw_a = raw_a * (1 - w_a) + elo_exp_a * w_a
 
-    disp_h, disp_a = _poisson_best_scoreline(raw_h, raw_a, seed="mode")
-
-    if disp_h > disp_a:
-        result = "Home Win"
-    elif disp_a > disp_h:
-        result = "Away Win"
-    else:
-        result = "Draw"
-
     # ── Apply probability calibrator if available ──────────────────────────
     calibrated = None
     if isinstance(model_extra, dict):
@@ -2265,7 +2332,8 @@ def predict_match_outcome(home_team, away_team, models, label_encoder=None):
                 "A": float(cal["A"].predict([p_a])[0]) if "A" in cal else p_a,
             }
 
-    return result, disp_h, disp_a, raw_h, raw_a, calibrated
+    outlook = scoreline_outlook(raw_h, raw_a, calibrated)
+    return outlook["result"], outlook["home_goals"], outlook["away_goals"], raw_h, raw_a, calibrated
 
 
 # ---------- saving predictions (compatibility with tasks.py) ----------
@@ -2508,9 +2576,9 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
                         predicted_home_rate = 1.0
                         predicted_away_rate = 1.0
 
-                    predicted_home_goals, predicted_away_goals = _poisson_best_scoreline(
-                        predicted_home_rate, predicted_away_rate,
-                        seed="mode")
+                    _outlook = scoreline_outlook(predicted_home_rate, predicted_away_rate)
+                    predicted_home_goals = _outlook["home_goals"]
+                    predicted_away_goals = _outlook["away_goals"]
                 else:
                     _, predicted_home_goals, predicted_away_goals, predicted_home_rate, predicted_away_rate, _calib = \
                         predict_match_outcome(home, away, (model_home, model_away, None))
@@ -2527,12 +2595,21 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
             else:
                 predicted_result = "Draw"
 
-            total_goals = predicted_home_goals + predicted_away_goals
-            market_over_1_5 = total_goals >= 2
-            market_over_2_5 = total_goals >= 3
-            market_under_1_5 = total_goals < 2
-            market_under_2_5 = total_goals < 3
-            market_gg = predicted_home_goals > 0 and predicted_away_goals > 0
+            if predicted_home_rate is not None and predicted_away_rate is not None:
+                # Markets from probabilities: the single displayed score is
+                # nearly always low (1-0, 2-1), so reading Over 2.5 or GG off
+                # it flagged Over 2.5 for only ~7% of matches.
+                _markets = scoreline_outlook(predicted_home_rate, predicted_away_rate)
+                market_over_1_5 = _markets["p_over_1_5"] > 0.5
+                market_over_2_5 = _markets["p_over_2_5"] > 0.5
+                market_gg = _markets["p_btts"] > 0.5
+            else:
+                total_goals = predicted_home_goals + predicted_away_goals
+                market_over_1_5 = total_goals >= 2
+                market_over_2_5 = total_goals >= 3
+                market_gg = predicted_home_goals > 0 and predicted_away_goals > 0
+            market_under_1_5 = not market_over_1_5
+            market_under_2_5 = not market_over_2_5
             market_nogg = not market_gg
 
             # optional: odds placeholders (left None unless odds fetcher sets them)

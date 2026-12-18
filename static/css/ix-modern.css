@@ -23,7 +23,7 @@ html body.ix2 {
   --ix-win: #15803D;
   --ix-win-fill: #22C55E;
   --ix-loss: #C2410C;
-  --ix-loss-fill: #F26D4F;
+  --ix-loss-fill: #EF4444;
   --ix-warn: #9A5B00;
   --ix-header-bg: rgba(255, 255, 255, .9);
   --ix-shadow: 0 1px 2px rgba(16, 24, 18, .04), 0 8px 24px rgba(16, 24, 18, .05);
@@ -238,7 +238,7 @@ html body.ix2 .badge { border-radius: 999px; font-weight: 600; }
 .ix2-form i.l { background: var(--ix-loss-fill); }
 .ix2-score { text-align: center; font-family: var(--ix-display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; line-height: 1.1; }
 .ix2-score small { display: block; font-family: var(--ix-font); font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ix-muted); margin-top: 3px; }
-.ix2-score small.hit { color: var(--ix-win); }
+.ix2-score small.hit { color: var(--ix-win); font-weight: 700; }
 .ix2-xg { display: flex; flex-direction: column; gap: 5px; }
 .ix2-xg-nums { display: flex; justify-content: space-between; font-size: 12px; color: var(--ix-muted); font-family: var(--ix-display); font-variant-numeric: tabular-nums; }
 .ix2-xg-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--ix-blue-fill); }
@@ -248,8 +248,11 @@ html body.ix2.dark .ix2-xg-bar span { background: var(--ix-accent); }
 .ix2-tip.t1 { background: var(--ix-accent); color: var(--ix-accent-ink); }
 .ix2-tip.tX { background: var(--ix-surface-muted); color: var(--ix-text); border: 1px solid var(--ix-border-strong); }
 .ix2-tip.t2 { background: var(--ix-blue-fill); color: #0C110E; }
-.ix2-tip.won { box-shadow: 0 0 0 2px var(--ix-surface), 0 0 0 4px var(--ix-win-fill); }
-.ix2-tip.lost { opacity: .55; text-decoration: line-through; }
+/* Settled tips: solid fill plus an icon, so the result reads without colour. */
+.ix2-tip.won, .ix2-tip.lost { gap: 1px; grid-auto-flow: column; padding: 0 6px; border: 0; }
+.ix2-tip.won { background: var(--ix-win-fill); color: #052E14; }
+.ix2-tip.lost { background: var(--ix-loss-fill); color: #2B0A00; }
+.ix2-tip.won i, .ix2-tip.lost i { font-size: 17px; }
 .ix2-odds { text-align: right; font-family: var(--ix-display); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ix-text); }
 .ix2-odds.none { color: var(--ix-faint); font-weight: 500; }
 .ix2-empty { padding: 48px 24px; text-align: center; color: var(--ix-muted); background: var(--ix-surface); border: 1px dashed var(--ix-border-strong); border-radius: var(--ix-radius); }

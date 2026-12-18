@@ -1,0 +1,20 @@
+<section class="md-panel md-markets">
+  <h3>Ranked markets</h3>
+  {% for row in market_rows %}
+  <div class="md-row">
+    <span class="name">{{ row.market }}</span>
+    <span class="val">{{ row.confidence|floatformat:1 }}%</span>
+    <div class="meter" aria-hidden="true"><span style="width: {{ row.confidence|floatformat:0 }}%"></span></div>
+    {% if row.reasons or row.odds or row.edge or row.implied_probability or row.market_source %}
+    <div class="notes">
+      {% if row.odds %}<span>Odds {{ row.odds|floatformat:2 }}</span>{% endif %}
+      {% if row.edge %}<span>· Edge {{ row.edge|floatformat:1 }}%</span>{% elif row.implied_probability %}<span>· Implied {{ row.implied_probability|floatformat:1 }}%</span>{% endif %}
+      {% if row.market_source %}<span>· {{ row.market_source }}</span>{% endif %}
+      {% for reason in row.reasons %}<span class="md-chip">{{ reason }}</span>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% empty %}
+  <p class="md-empty">No market angles for this fixture yet.</p>
+  {% endfor %}
+</section>

@@ -21,7 +21,11 @@
 .md-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--ix-border); }
 .md-fact span { display: block; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ix-faint); }
 .md-fact strong { display: block; margin-top: 4px; font-size: 16px; font-weight: 600; }
-.md-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+.md-layout { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+.md-col { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.md-layout.single > .md-panel { flex: 1 1 100%; }
+.md-form .md-stats { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 32px; }
+.md-form .md-stats div, .md-form .md-stats div:nth-child(-n+2) { border-top: 0; border-bottom: 1px solid var(--ix-border); padding: 10px 0; }
 .md-panel { background: var(--ix-surface); border: 1px solid var(--ix-border); border-radius: var(--ix-radius); padding: 18px 20px; box-shadow: var(--ix-shadow); }
 .md-panel h3 { margin: 0 0 14px; font-size: 18px; font-weight: 700; }
 .md-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--ix-border); }
@@ -43,8 +47,7 @@
 .md-scorer { font-size: 20px; font-weight: 700; }
 .md-empty { color: var(--ix-muted); }
 @media (max-width: 560px) {
-  .md-stats { grid-template-columns: 1fr; }
-  .md-stats div:nth-child(2) { border-top: 1px solid var(--ix-border); padding-top: 10px; }
+  .md-form .md-stats { grid-template-columns: 1fr; }
 }
 {% endblock %}
 
@@ -80,70 +83,22 @@
   </div>
 </section>
 
-<div class="md-grid">
-  <section class="md-panel">
-    <h3>Ranked markets</h3>
-    {% for row in market_rows %}
-    <div class="md-row">
-      <span class="name">{{ row.market }}</span>
-      <span class="val">{{ row.confidence|floatformat:1 }}%</span>
-      <div class="meter" aria-hidden="true"><span style="width: {{ row.confidence|floatformat:0 }}%"></span></div>
-      {% if row.reasons or row.odds or row.edge or row.implied_probability or row.market_source %}
-      <div class="notes">
-        {% if row.odds %}<span>Odds {{ row.odds|floatformat:2 }}</span>{% endif %}
-        {% if row.edge %}<span>· Edge {{ row.edge|floatformat:1 }}%</span>{% elif row.implied_probability %}<span>· Implied {{ row.implied_probability|floatformat:1 }}%</span>{% endif %}
-        {% if row.market_source %}<span>· {{ row.market_source }}</span>{% endif %}
-        {% for reason in row.reasons %}<span class="md-chip">{{ reason }}</span>{% endfor %}
-      </div>
-      {% endif %}
-    </div>
-    {% empty %}
-    <p class="md-empty">No market angles for this fixture yet.</p>
-    {% endfor %}
-  </section>
-
-  <section class="md-panel">
-    <h3>Correct score angles</h3>
-    {% for score in scorelines %}
-    <div class="md-row">
-      <span><span class="md-score-chip{% if forloop.first %} top{% endif %}">{{ score.score }}</span></span>
-      <span class="val">{{ score.percent|floatformat:1 }}%</span>
-      <div class="meter" aria-hidden="true"><span style="width: {{ score.top_share_percent|floatformat:0 }}%"></span></div>
-    </div>
-    {% empty %}
-    <p class="md-empty">No scorelines available.</p>
-    {% endfor %}
-  </section>
-
-  <section class="md-panel">
-    <h3>Form and matchup</h3>
-    <dl class="md-stats">
-      <div><dt>Home recent scored</dt><dd>{{ feature_snapshot.home_recent_scored }}</dd></div>
-      <div><dt>Away recent scored</dt><dd>{{ feature_snapshot.away_recent_scored }}</dd></div>
-      <div><dt>Home recent conceded</dt><dd>{{ feature_snapshot.home_recent_conceded }}</dd></div>
-      <div><dt>Away recent conceded</dt><dd>{{ feature_snapshot.away_recent_conceded }}</dd></div>
-      <div><dt>Home matches in history</dt><dd>{{ feature_snapshot.home_matches_seen }}</dd></div>
-      <div><dt>Away matches in history</dt><dd>{{ feature_snapshot.away_matches_seen }}</dd></div>
-      <div><dt>Form gap</dt><dd>{{ feature_snapshot.form_gap }}</dd></div>
-      <div><dt>Elo gap</dt><dd>{{ feature_snapshot.elo_gap }}</dd></div>
-      <div><dt>H2H goals average</dt><dd>{{ feature_snapshot.h2h_total_goals }}</dd></div>
-      <div><dt>H2H matches used</dt><dd>{{ feature_snapshot.h2h_match_count }}</dd></div>
-    </dl>
-  </section>
-
-  <section class="md-panel">
-    <h3>Scorer angle</h3>
-    {% if scorer_row %}
-      <div class="md-scorer">{{ scorer_row.top_pick.name }}{% if scorer_row.top_pick.goals %} · {{ scorer_row.top_pick.goals }} goals{% endif %}</div>
-      <p class="md-empty" style="margin:4px 0 14px">{{ scorer_row.top_pick.team }} · {% if scorer_row.top_pick.side == "home" %}home lean{% else %}away lean{% endif %}</p>
-      {% if scorer_row.alternates %}
-      <div style="display:flex;flex-wrap:wrap;gap:6px">
-        {% for player in scorer_row.alternates %}<span class="md-chip">{{ player.name }}{% if player.goals %} · {{ player.goals }}{% endif %}</span>{% endfor %}
-      </div>
-      {% endif %}
-    {% else %}
-      <p class="md-empty mb-0">No scorer angle for this fixture yet.</p>
-    {% endif %}
-  </section>
+{% if market_rows %}
+<div class="md-layout">
+  <div class="md-col">{% include "predict/partials/match_detail/markets.html" %}</div>
+  <div class="md-col">
+    {% include "predict/partials/match_detail/scores.html" %}
+    {% include "predict/partials/match_detail/scorer.html" %}
+  </div>
 </div>
+<div class="md-layout single">{% include "predict/partials/match_detail/form.html" %}</div>
+{% else %}
+<div class="md-layout">
+  <div class="md-col">{% include "predict/partials/match_detail/scores.html" %}</div>
+  <div class="md-col">
+    {% include "predict/partials/match_detail/scorer.html" %}
+    {% include "predict/partials/match_detail/form.html" %}
+  </div>
+</div>
+{% endif %}
 {% endblock %}

@@ -58,8 +58,9 @@
     {% for match in league.matches %}
     <a class="ix2-match" href="{{ match.detail_url }}" aria-label="{{ match.home_team }} against {{ match.away_team }}, predicted {{ match.predicted_home_goals }}–{{ match.predicted_away_goals }}, tip {{ match.winner }}">
       <span class="ix2-kick">
-        {% if match.status == "FINISHED" %}<small>FT</small>{% elif match.status == "IN_PLAY" or match.status == "PAUSED" %}<small style="color:var(--ix-win)">Live</small>{% endif %}
-        {{ match.match_time|default:"TBC" }}
+        {% if match.status == "FINISHED" %}<small>FT</small>{% if match.match_time %}{{ match.match_time }}{% endif %}
+        {% elif match.status == "IN_PLAY" or match.status == "PAUSED" %}<small style="color:var(--ix-win)">Live</small>{{ match.match_time }}
+        {% else %}{{ match.match_time|default:"TBC" }}{% endif %}
       </span>
       <span class="ix2-team home">
         <span class="ix2-team-text">
@@ -71,7 +72,7 @@
       <span class="ix2-score">
         <span>{{ match.predicted_home_goals }}</span><span class="sep"> – </span><span>{{ match.predicted_away_goals }}</span>
         {% if match.status == "FINISHED" and match.actual_home_goals is not None %}
-          <small class="{% if match.predicted_home_goals == match.actual_home_goals and match.predicted_away_goals == match.actual_away_goals %}hit{% endif %}">FT {{ match.actual_home_goals }}–{{ match.actual_away_goals }}</small>
+          <small class="{% if match.predicted_home_goals == match.actual_home_goals and match.predicted_away_goals == match.actual_away_goals %}hit{% endif %}">FT {{ match.actual_home_goals }}–{{ match.actual_away_goals }}{% if match.predicted_home_goals == match.actual_home_goals and match.predicted_away_goals == match.actual_away_goals %} · exact{% endif %}</small>
         {% endif %}
       </span>
       <span class="ix2-team away">
@@ -87,7 +88,13 @@
           <span class="ix2-xg-bar" title="Expected goals {{ match.home_xg|floatformat:2 }} – {{ match.away_xg|floatformat:2 }}"><span style="width: {{ match.xg_home_pct }}%"></span></span>
         {% endif %}
       </span>
-      <span class="ix2-tip t{{ match.winner }}{% if match.actual_winner %}{% if match.winner == match.actual_winner %} won{% else %} lost{% endif %}{% endif %}" title="{% if match.winner == '1' %}Home win{% elif match.winner == '2' %}Away win{% else %}Draw{% endif %}{% if match.actual_winner %}{% if match.winner == match.actual_winner %} · correct{% else %} · missed{% endif %}{% endif %}">{{ match.winner }}</span>
+      {% if match.actual_winner %}{% if match.winner == match.actual_winner %}
+      <span class="ix2-tip won" title="Tip {{ match.winner }} was correct">{{ match.winner }}<i class='bx bx-check' aria-hidden="true"></i><span class="ix2-sr">, correct</span></span>
+      {% else %}
+      <span class="ix2-tip lost" title="Tip {{ match.winner }} was wrong; result {{ match.actual_winner }}">{{ match.winner }}<i class='bx bx-x' aria-hidden="true"></i><span class="ix2-sr">, wrong</span></span>
+      {% endif %}{% else %}
+      <span class="ix2-tip t{{ match.winner }}" title="{% if match.winner == '1' %}Home win{% elif match.winner == '2' %}Away win{% else %}Draw{% endif %}">{{ match.winner }}</span>
+      {% endif %}
       {% if match.display_odds %}<span class="ix2-odds">{{ match.display_odds|floatformat:2 }}</span>{% else %}<span class="ix2-odds none" title="No odds yet">—</span>{% endif %}
     </a>
     {% endfor %}

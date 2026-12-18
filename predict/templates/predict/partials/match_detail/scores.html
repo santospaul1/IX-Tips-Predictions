@@ -1,0 +1,12 @@
+<section class="md-panel md-scores">
+  <h3>Correct score angles</h3>
+  {% for score in scorelines %}
+  <div class="md-row">
+    <span><span class="md-score-chip{% if forloop.first %} top{% endif %}">{{ score.score }}</span></span>
+    <span class="val">{{ score.percent|floatformat:1 }}%</span>
+    <div class="meter" aria-hidden="true"><span style="width: {{ score.top_share_percent|floatformat:0 }}%"></span></div>
+  </div>
+  {% empty %}
+  <p class="md-empty">No scorelines available.</p>
+  {% endfor %}
+</section>

@@ -29,7 +29,19 @@ class CanonicalTeamKeyTests(SimpleTestCase):
         self.assertSameClub("Santos", "Santos FC")
         self.assertSameClub("SC Braga", "Braga", "Sporting Clube de Braga")
 
+    def test_short_forms_and_bare_town_names_match_the_club(self):
+        self.assertSameClub("Leeds Utd", "Leeds", "Leeds United FC")
+        self.assertSameClub("Cottbus", "E. Cottbus", "FC Energie Cottbus")
+        self.assertSameClub("Bremen", "SV Werder Bremen")
+        self.assertSameClub("HSV", "Hamburger SV")
+        self.assertSameClub("Bristol Rov", "Bristol Rovers")
+        self.assertSameClub("Wigan Ath", "Wigan Athletic")
+        self.assertTrue(get_football_team_logo_url("Leeds Utd", "PL"))
+        self.assertTrue(get_football_team_logo_url("Leeds", "PL"))
+
     def test_different_clubs_stay_different(self):
+        self.assertNotEqual(canonical_team_key("Dundee Utd"), canonical_team_key("Dundee"))
+        self.assertNotEqual(canonical_team_key("Eintracht Frankfurt"), canonical_team_key("FSV Frankfurt"))
         self.assertNotEqual(canonical_team_key("Atlanta United"), canonical_team_key("Atlanta United 2"))
         self.assertNotEqual(canonical_team_key("Brest"), canonical_team_key("AS Brest"))
         self.assertNotEqual(canonical_team_key("Atletico Madrid"), canonical_team_key("Atletico Mineiro"))

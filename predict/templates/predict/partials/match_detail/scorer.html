@@ -1,0 +1,14 @@
+<section class="md-panel md-scorer-panel">
+  <h3>Scorer angle</h3>
+  {% if scorer_row %}
+    <div class="md-scorer">{{ scorer_row.top_pick.name }}{% if scorer_row.top_pick.goals %} · {{ scorer_row.top_pick.goals }} goals{% endif %}</div>
+    <p class="md-empty" style="margin:4px 0 14px">{{ scorer_row.top_pick.team }} · {% if scorer_row.top_pick.side == "home" %}home lean{% else %}away lean{% endif %}</p>
+    {% if scorer_row.alternates %}
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      {% for player in scorer_row.alternates %}<span class="md-chip">{{ player.name }}{% if player.goals %} · {{ player.goals }}{% endif %}</span>{% endfor %}
+    </div>
+    {% endif %}
+  {% else %}
+    <p class="md-empty mb-0">No scorer angle for this fixture yet.</p>
+  {% endif %}
+</section>

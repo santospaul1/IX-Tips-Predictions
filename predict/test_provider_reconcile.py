@@ -72,7 +72,7 @@ class ReconcileProviderFixturesTests(TestCase):
 
         incoming = [
             fixture("St Pauli", "Hertha BSC", "AF", self.day),
-            fixture("St Pauli", "Hertha Berlin", "AF", self.day),  # alias, would duplicate
+            fixture("St Pauli", "Hertha 1892", "AF", self.day),  # unlinked spelling, would duplicate
         ]
         result = reconcile_provider_fixtures("BL2", self.day.isoformat(), incoming)
 
@@ -83,7 +83,7 @@ class ReconcileProviderFixturesTests(TestCase):
         # Production case: two leftover sets from different fallbacks, no
         # provider recorded, and the main feed does not cover the date.
         self.row("a", "FC St. Pauli", "Hertha BSC")
-        self.row("b", "St. Pauli", "Hertha Berlin")
+        self.row("b", "St. Pauli", "Hertha 1892")
 
         result = reconcile_provider_fixtures(
             "BL2", self.day.isoformat(), [fixture("FC St. Pauli", "Hertha BSC", "AF", self.day)],
