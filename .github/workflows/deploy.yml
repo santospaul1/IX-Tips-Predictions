@@ -197,6 +197,24 @@ jobs:
           trap - EXIT
           echo "Oracle deployment completed successfully."
 
+      - name: Warm up the app after restart
+        # The first request after a restart loads every league's model and
+        # scores every fixture (~25s on the Markets page). The app has one
+        # worker, so make that happen here instead of on a visitor's request.
+        # Never fails the deploy: a slow or failed warm-up only means the
+        # first visitor pays the cost as before.
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -u
+          for path in "/market-picks/" "/" "/top-picks/" "/correct-score/" "/anytime-scorer/"; do
+            RESULT=$(curl --silent --output /dev/null --max-time 180 \
+              --header "X-Forwarded-Proto: https" \
+              --write-out "%{http_code} %{time_total}s" \
+              "http://127.0.0.1:8000${path}?warmup=1" || echo "failed")
+            echo "Warm-up ${path}: ${RESULT}"
+          done
+
       - name: Run read-only duplicate fixture audit
         shell: bash
         run: |
