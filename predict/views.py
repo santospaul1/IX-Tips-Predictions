@@ -49,6 +49,7 @@ from .grading import VOID_TIPS, grade_tip, slip_outcome
 from .request_context import allow_heavy_work, in_web_request
 from .utils import (
     parse_kickoff_at,
+    score_top_pick_markets_cached,
     _market_odds_value,
     dedupe_fixture_rows,
     fixture_identity_key,
@@ -1131,7 +1132,7 @@ def top_picks_view(request):
                 top_pick_model_bundles[competition_code] = get_or_train_model_bundle(competition_code)
             bundle = top_pick_model_bundles.get(competition_code)
             model_context = bundle[2] if bundle and len(bundle) == 3 else {}
-            _, feature_snapshot = score_top_pick_markets(matched_prediction, model_context)
+            _, feature_snapshot = score_top_pick_markets_cached(matched_prediction, model_context, matched_prediction.competition)
             implied_probability, edge = market_edge(pick.get("confidence"), odds_value)
             enriched_pick["implied_probability"] = implied_probability
             enriched_pick["edge"] = edge
@@ -1402,7 +1403,7 @@ def build_market_pick_rows(group_key=None, market_name=None, scope_key=None, sor
             model_bundles[competition_code] = get_or_train_model_bundle(competition_code)
         bundle = model_bundles.get(competition_code)
         model_context = bundle[2] if bundle and len(bundle) == 3 else {}
-        ranked_markets, feature_snapshot = score_top_pick_markets(prediction, model_context)
+        ranked_markets, feature_snapshot = score_top_pick_markets_cached(prediction, model_context, competition_code)
         ranked_map = {market: float(confidence) for market, confidence in ranked_markets}
         for category_key, category in market_groups.items():
             if category_key == "all":
@@ -2425,7 +2426,7 @@ def build_combo_builder_context(size=5, market_filter="", style="safe"):
             model_bundles[competition_code] = get_or_train_model_bundle(competition_code)
         bundle = model_bundles.get(competition_code)
         model_context = bundle[2] if bundle and len(bundle) == 3 else {}
-        ranked_markets, feature_snapshot = score_top_pick_markets(prediction, model_context)
+        ranked_markets, feature_snapshot = score_top_pick_markets_cached(prediction, model_context, competition_code)
         if not ranked_markets:
             continue
 

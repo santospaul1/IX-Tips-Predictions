@@ -302,6 +302,41 @@ def score_top_pick_markets(match_prediction, model_context):
     return ranked, dict(features)
 
 
+# competition -> (model_context the scores were computed with, {fixture: result}).
+# Holding the context itself (not its id) means a retrained model, loaded as a
+# new object, always starts a fresh memo.
+_MARKET_SCORE_MEMO = {}
+_MARKET_SCORE_MEMO_MAX = 5000
+
+
+def score_top_pick_markets_cached(match_prediction, model_context, competition_code):
+    """score_top_pick_markets, reused across requests while the model is unchanged.
+
+    Building the feature frame costs a few milliseconds per fixture, and the
+    Markets page scores every upcoming fixture on each render.
+    """
+    memo_context, scores = _MARKET_SCORE_MEMO.get(competition_code, (None, None))
+    same_model = memo_context is model_context or (
+        # Without a trained model every call passes a fresh empty dict.
+        not memo_context and not model_context and scores is not None
+    )
+    if scores is None or not same_model:
+        scores = {}
+        _MARKET_SCORE_MEMO[competition_code] = (model_context, scores)
+    key = (
+        match_prediction.home_team, match_prediction.away_team,
+        match_prediction.predicted_home_goals, match_prediction.predicted_away_goals,
+    )
+    result = scores.get(key)
+    if result is None:
+        if len(scores) >= _MARKET_SCORE_MEMO_MAX:
+            scores.clear()
+        result = score_top_pick_markets(match_prediction, model_context)
+        scores[key] = result
+    ranked, features = result
+    return list(ranked), dict(features)
+
+
 def implied_probability_from_odds(odds_value):
     try:
         odds_value = float(odds_value)
@@ -1966,6 +2001,9 @@ def train_competition_models(training_df, lookback=8):
     sample_weight = np.linspace(0.35, 1.0, num=len(X)) if len(X) else None
     model_home, model_away, _, calibrator = train_models(X, y_home, y_away, sample_weight=sample_weight)
     model_context["calibrator"] = calibrator
+    # Identifies this training run, so readers can tell a reload of the same
+    # model from a retrained one (unpickling always yields a new object).
+    model_context["trained_at"] = time.time()
     model_context["goal_bias_home"] = float(calibrator.get("_goal_bias_home", 0.0))
     model_context["goal_bias_away"] = float(calibrator.get("_goal_bias_away", 0.0))
     return model_home, model_away, model_context
@@ -2081,6 +2119,15 @@ def get_or_train_model_bundle(competition_code, force_refresh=False):
                 and "feature_columns" in cached_bundle[2]
                 and "team_profiles" in cached_bundle[2]
             ):
+                in_memory_stamp = (
+                    in_memory[2].get("trained_at")
+                    if isinstance(in_memory, tuple) and len(in_memory) == 3 and isinstance(in_memory[2], dict)
+                    else None
+                )
+                if in_memory_stamp is not None and cached_bundle[2].get("trained_at") == in_memory_stamp:
+                    # Same training run: keep the loaded object so memoised
+                    # work keyed on it (market scores) stays valid.
+                    cached_bundle = in_memory
                 _MODEL_REGISTRY[competition_code] = cached_bundle
                 _MODEL_REGISTRY_CHECKED_AT[competition_code] = time.monotonic()
                 if cached_bundle is not in_memory:
