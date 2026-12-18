@@ -1328,10 +1328,28 @@ def fd_fetch_matches_by_date(competition_code, match_date):
     return [_fd_normalize_match(m) for m in data.get("matches", [])]
 
 
+FD_CURRENT_SEASON_CACHE_TIMEOUT = 60 * 60 * 12
+FD_PAST_SEASON_CACHE_TIMEOUT = 60 * 60 * 24 * 30
+
+
 @_register(providers=["FD"], operation="fetch_matches_by_season")
 def fd_fetch_matches_by_season(competition_code, season_year):
+    # Past seasons never change and the free tier allows ~10 requests a
+    # minute: cache each season, so the daily training refresh asks only for
+    # the current season.
+    cache_key = f"fd_season_matches::{competition_code}::{season_year}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
     data = _fd_get(f"competitions/{competition_code}/matches", {"season": season_year})
-    return [_fd_normalize_match(m) for m in data.get("matches", [])]
+    matches = [_fd_normalize_match(m) for m in (data or {}).get("matches", [])]
+    if matches:
+        current = season_year is None or int(season_year) >= _current_season_start_year()
+        cache.set(
+            cache_key, matches,
+            timeout=FD_CURRENT_SEASON_CACHE_TIMEOUT if current else FD_PAST_SEASON_CACHE_TIMEOUT,
+        )
+    return matches
 
 
 @_register(providers=["FD"], operation="fetch_standings")

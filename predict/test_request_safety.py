@@ -145,3 +145,45 @@ class SettingsSafetyTests(SimpleTestCase):
         result = self._import_settings(SECRET_KEY="x" * 50)
         if "DEBUG=" not in (settings.BASE_DIR / ".env").read_text() if (settings.BASE_DIR / ".env").exists() else True:
             self.assertEqual(result.stdout.strip(), "False")
+
+
+class TrainingRefreshTests(TestCase):
+    """The nightly retrain must learn from the latest results."""
+
+    def setUp(self):
+        cache.clear()
+
+    def _frame(self, rows):
+        import pandas as pd
+        return pd.DataFrame({
+            "home_team": ["A"] * rows, "away_team": ["B"] * rows,
+            "home_goals": [1] * rows, "away_goals": [0] * rows,
+            "utc_date": ["2026-12-01"] * rows,
+        })
+
+    def test_training_rows_are_rebuilt_daily_for_every_provider(self):
+        from predict import tasks
+        cache.set("training_data_PL", self._frame(100), 60 * 60 * 24 * 7)
+        fresh = self._frame(101)  # one new result since yesterday
+        with patch.object(tasks, "COMPETITIONS", {"PL": "Premier League"}), \
+                patch.object(tasks, "fetch_training_data_all_seasons", return_value=fresh) as fetch:
+            tasks.cache_training_data()
+        fetch.assert_called_once_with("PL")
+        self.assertIsNone(cache.get("training_data_PL"))  # rebuilt, not the 7-day copy
+
+    def test_provider_outage_keeps_previous_rows(self):
+        from predict import tasks
+        cache.set("training_data_PL", self._frame(100), 60 * 60 * 24 * 7)
+        with patch.object(tasks, "COMPETITIONS", {"PL": "Premier League"}), \
+                patch.object(tasks, "fetch_training_data_all_seasons", return_value=self._frame(10)):
+            tasks.cache_training_data()
+        self.assertEqual(len(cache.get("training_data_PL")), 100)
+
+    def test_football_data_past_seasons_are_cached(self):
+        from predict import providers
+        reply = {"matches": [{"id": 1}]}
+        with patch.object(providers, "_fd_get", return_value=reply) as get, \
+                patch.object(providers, "_fd_normalize_match", side_effect=lambda m: m):
+            providers.fd_fetch_matches_by_season("PL", 2020)
+            providers.fd_fetch_matches_by_season("PL", 2020)
+        self.assertEqual(get.call_count, 1)

@@ -168,12 +168,25 @@ def cache_training_data():
     for comp in COMPETITIONS:
         key = f"training_data_{comp}"
 
-        # Public volunteer datasets can change between runs. Refresh OM and
-        # OpenFootball training rows daily so newly published scores reach models.
-        if supports_open_matchday(comp) or supports_openfootball(comp):
-            cache.delete(key)
+        # Rebuild every competition's training rows daily so the nightly
+        # retrain learns from the latest results. Provider season caches
+        # (past seasons kept for weeks) keep this to about one request for
+        # the current season per competition.
+        previous = cache.get(key)
+        cache.delete(key)
 
         df = fetch_training_data_all_seasons(comp)
+        previous_rows = 0 if previous is None or getattr(previous, "empty", True) else len(previous)
+        new_rows = 0 if df is None or df.empty else len(df)
+        if previous_rows and new_rows < previous_rows * 0.5:
+            # A provider outage must not shrink the history the model learns
+            # from; keep yesterday's rows until the source recovers.
+            logger.warning(
+                "Training refresh for %s returned %s rows (had %s); keeping the previous data",
+                comp, new_rows, previous_rows,
+            )
+            cache.set(key, previous, timeout=60 * 60 * 24)
+            df = previous
         if df is not None and not df.empty:
             # fetch_training_data_all_seasons owns cache writes and applies the
             # provider-specific daily TTL. Do not overwrite it with seven days.
