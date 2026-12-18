@@ -2562,6 +2562,8 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
                     "market_gg": market_gg, "market_nogg": market_nogg,
                     "status": saved_status,
                 }
+                if match.get("_source_provider"):
+                    prediction_fields["source_provider"] = match["_source_provider"]
                 if existing_obj is not None and existing_obj.status not in {"FINISHED", "AWARDED"}:
                     obj = existing_obj
                     for field, value in prediction_fields.items():

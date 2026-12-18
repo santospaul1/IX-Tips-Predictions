@@ -8,7 +8,9 @@ logger = logging.getLogger(__name__)
 
 from .constants import COMPETITIONS
 from .models import MatchPrediction, TopPick
-from .fixture_sources import fetch_fixture_matches_by_date, fetch_upcoming_fixture_groups
+from .fixture_sources import (
+    fetch_fixture_matches_by_date, fetch_upcoming_fixture_groups, reconcile_provider_fixtures,
+)
 from .utils import (
     fetch_and_cache_team_metadata,
     fetch_matches_by_date,
@@ -94,6 +96,9 @@ def _predict_next_fixtures_for_competition_impl(competition_code, match_date=Non
     for match_date_to_use in match_dates_to_use:
         logger.info("Processing %s for %s", competition_code, match_date_to_use)
         matches = fixtures_by_date.get(match_date_to_use) or []
+        # One provider per competition and date: drop or replace fixtures a
+        # different provider already covered, so aliases never duplicate.
+        matches = reconcile_provider_fixtures(competition_code, match_date_to_use, matches)
         if not matches:
             logger.warning("No fixtures for %s on %s", competition_code, match_date_to_use)
             continue

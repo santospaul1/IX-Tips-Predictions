@@ -607,7 +607,7 @@ def fetch_fixture_matches_by_date(api_key, competition_code, match_date):
                 continue
             existing = merged.get(key)
             if existing is None or (_has_result(match) and not _has_result(existing)):
-                merged[key] = match
+                merged[key] = {**match, "_source_provider": provider}
 
         # Provider order is a fallback chain, not an aggregation list. Once
         # the current source supplies any valid fixture for this date, stop:
@@ -654,9 +654,137 @@ def fetch_fixture_matches_by_date(api_key, competition_code, match_date):
                 continue
             existing = merged.get(key)
             if existing is None or (_has_result(match) and not _has_result(existing)):
-                merged[key] = match
+                # Supplements are deliberate additions, not a fallback: they
+                # are never used to displace another provider's rows.
+                merged[key] = {**match, "_source_provider": provider, "_supplement": True}
 
     return sorted(
         merged.values(),
         key=lambda item: (item.get("utcDate") or "", (item.get("homeTeam") or {}).get("name") or ""),
     )
+
+
+_STARTED_STATUSES = {
+    "FINISHED", "AWARDED", "IN_PLAY", "PAUSED", "LIVE", "HALFTIME",
+    "EXTRA_TIME", "PENALTY_SHOOTOUT",
+}
+
+
+def _match_teams(match):
+    home = (match.get("homeTeam") or {}).get("name")
+    away = (match.get("awayTeam") or {}).get("name")
+    return home, away
+
+
+def reconcile_provider_fixtures(competition_code, match_date, matches):
+    """
+    Keep one provider's fixtures per competition and date.
+
+    Providers spell teams differently ("Hertha BSC" / "Hertha Berlin"), so
+    fixtures from two providers cannot be reliably matched by name. Instead
+    the provider order decides: the competition's main provider owns a date
+    once it has supplied fixtures for it, and a fallback is used only for
+    dates the main provider has never covered.
+
+    * If this fetch came from a fallback but rows from a higher-ranked
+      provider are already stored, the fallback adds no new fixtures.
+    * If this fetch came from a higher-ranked provider, stored rows that a
+      lower-ranked provider added (and that have not started) are removed
+      unless they are the same fixture. Rows with no recorded provider
+      (stored before providers were recorded) are treated the same way, but
+      only by the main provider, never by a fallback.
+
+    Past dates, started or finished matches, graded picks and supplements
+    are never touched. Returns the matches that should be saved.
+    """
+    from datetime import date as _date
+
+    from .models import MatchPrediction, TopPick
+    from .utils import fixture_identity_key
+
+    chain = [m for m in matches if m.get("_source_provider") and not m.get("_supplement")]
+    providers = {m["_source_provider"] for m in chain}
+    if len(providers) != 1:
+        # Untagged input (older callers) or an unexpected mix: leave as is.
+        return matches
+    provider = providers.pop()
+
+    try:
+        day = _date.fromisoformat(str(match_date)[:10])
+    except (TypeError, ValueError):
+        return matches
+    if day < timezone.localdate():
+        return matches
+
+    order = _provider_order(competition_code)
+
+    def rank(name):
+        name = str(name or "").strip().upper()
+        return order.index(name) if name in order else len(order)
+
+    current_rank = rank(provider)
+    main_rank = next(
+        (index for index, name in enumerate(order) if provider_configuration(name, competition_code)[0]),
+        0,
+    )
+
+    def identity(home, away):
+        return fixture_identity_key(day, home, away, competition_code)
+
+    rows = list(MatchPrediction.objects.filter(competition=competition_code, match_date=day))
+    stored = {identity(row.home_team, row.away_team) for row in rows}
+    incoming = set()
+    for match in matches:
+        home, away = _match_teams(match)
+        if home and away:
+            incoming.add(identity(home, away))
+
+    if any(row.source_provider and rank(row.source_provider) < current_rank for row in rows):
+        kept = []
+        for match in matches:
+            home, away = _match_teams(match)
+            if match.get("_supplement") or (home and away and identity(home, away) in stored):
+                kept.append(match)
+        if len(kept) != len(matches):
+            logger.info(
+                "FIXTURE_RECONCILE competition=%s date=%s provider=%s skipped=%s "
+                "reason=higher-ranked provider already supplied this date",
+                competition_code, day, provider, len(matches) - len(kept),
+            )
+        return kept
+
+    # Best-ranked stored row per fixture identity (unknown provider ranks last).
+    best_rank = {}
+    for row in rows:
+        key = identity(row.home_team, row.away_team)
+        best_rank[key] = min(best_rank.get(key, len(order) + 1), rank(row.source_provider))
+
+    def superseded(row):
+        if row.actual_home_goals is not None or str(row.status or "").upper() in _STARTED_STATUSES:
+            return False
+        key = identity(row.home_team, row.away_team)
+        row_rank = rank(row.source_provider)
+        if key in incoming:
+            # Same fixture: drop it only when a better-ranked row of the same
+            # fixture is stored too (two copies of one match).
+            return row_rank > best_rank[key]
+        if row.source_provider:
+            return row_rank > current_rank
+        return current_rank <= main_rank
+
+    removed = [row for row in rows if superseded(row)]
+    for row in removed:
+        # Ungraded stand-alone picks made from the superseded row go with it.
+        # Picks already in a slip are slip history and stay.
+        TopPick.objects.filter(
+            match_date=day, home_team=row.home_team, away_team=row.away_team,
+            is_correct__isnull=True, slip_batch__isnull=True,
+        ).delete()
+        row.delete()
+    if removed:
+        logger.info(
+            "FIXTURE_RECONCILE competition=%s date=%s provider=%s removed=%s fixtures=%s",
+            competition_code, day, provider, len(removed),
+            [f"{row.home_team} vs {row.away_team} ({row.source_provider or 'unknown'})" for row in removed],
+        )
+    return matches

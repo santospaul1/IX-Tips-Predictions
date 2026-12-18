@@ -42,6 +42,9 @@ class MatchPrediction(models.Model):
     actual_ht_away_goals = models.IntegerField(null=True, blank=True)
     is_accurate = models.BooleanField(default=False)
     status = models.CharField(max_length=20, default="TIMED")
+    # Fixture provider that supplied this row (e.g. FD, UK, AF). Used to let
+    # the competition's main provider replace rows a fallback stored earlier.
+    source_provider = models.CharField(max_length=20, null=True, blank=True)
 
     def __str__(self):
         return f"{self.home_team} vs {self.away_team} ({self.match_date})"

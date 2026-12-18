@@ -1,5 +1,6 @@
 import os
 import sys
+import warnings
 import dj_database_url
 from pathlib import Path
 from datetime import timedelta
@@ -212,6 +213,12 @@ FOOTBALL_DATA_BASE_URL = os.environ.get(
 # `run_task` management command (see crontab), and caching is Postgres-backed.
 # This eliminates the Upstash dependency whose monthly command limit was being
 # exhausted by Celery's 24/7 broker polling.
+
+# Cache keys hold readable team names (spaces, accents). They are only a
+# problem for memcached, which this project does not use; the database and
+# file caches store them fine. Django's docs suggest silencing the warning then.
+from django.core.cache.backends.base import CacheKeyWarning  # noqa: E402
+warnings.simplefilter("ignore", CacheKeyWarning)
 
 CACHES = {
     # Postgres-backed cache — odds, standings, metadata, small data.

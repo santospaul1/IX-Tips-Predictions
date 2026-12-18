@@ -179,4 +179,35 @@ class CrossProviderDuplicateCleanupTests(TestCase):
         remaining = set(TopPick.objects.values_list("pk", flat=True))
         self.assertIn(graded.pk, remaining)
         self.assertEqual(TopPick.objects.count(), 4)
-        self.assertIn("Skipped Top Picks with several graded results", output.getvalue())
+        self.assertIn("Skipped Top Picks whose graded copies disagree", output.getvalue())
+
+    def test_graded_copies_that_agree_are_cleaned(self):
+        # The production case: both copies graded the same way after grading ran.
+        for home, away, confidence in (("Arsenal FC", "Chelsea FC", 70), ("Arsenal", "Chelsea", 75)):
+            TopPick.objects.create(
+                match_date=self.day, home_team=home, away_team=away, variant="1", tip="1",
+                confidence=confidence, is_correct=True, actual_tip="1",
+            )
+
+        preview = StringIO()
+        call_command("audit_duplicate_fixtures", "--include-cross-competition", stdout=preview)
+        self.assertIn("Top Pick groups --apply will clean: 1; will skip: 0.", preview.getvalue())
+
+        call_command(
+            "audit_duplicate_fixtures", "--apply", "--include-cross-competition", stdout=StringIO(),
+        )
+        self.assertEqual(TopPick.objects.count(), 1)
+        self.assertTrue(TopPick.objects.get().is_correct)
+
+    def test_preview_names_score_conflicts_it_will_skip(self):
+        first = self.create("a", "PL", "Arsenal FC", "Chelsea FC")
+        second = self.create("b", "PL", "Arsenal", "Chelsea")
+        MatchPrediction.objects.filter(pk=first.pk).update(actual_home_goals=2, actual_away_goals=1)
+        MatchPrediction.objects.filter(pk=second.pk).update(actual_home_goals=1, actual_away_goals=1)
+
+        output = StringIO()
+        call_command("audit_duplicate_fixtures", "--include-cross-competition", stdout=output)
+
+        self.assertIn("Will skip (providers report different final scores", output.getvalue())
+        self.assertIn("will skip: 1.", output.getvalue())
+        self.assertIn("score=2-1", output.getvalue())

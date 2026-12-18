@@ -986,6 +986,12 @@ body { background:var(--ix-bg)!important; color:var(--ix-text)!important; font-f
 .grid-header { display:none!important; }
 .league-group-heading { border:0!important;border-radius:14px!important;background:transparent!important;padding:22px 5px 12px!important;font-size:.82rem!important; }
 .league-group-heading small { background:var(--ix-surface-muted);border-radius:8px;padding:5px 8px; }
+/* The column header row is hidden above, so the sticky league heading sits
+   directly under the 72px site header, with the page colour behind it so
+   cards scroll underneath instead of showing through. */
+@media (min-width:769px){
+ .predictions-grid .league-group-heading { top:72px!important;background:var(--ix-bg)!important;border-radius:0!important;z-index:4!important; }
+}
 .grid-row { display:grid!important;grid-template-columns:90px minmax(190px,1fr) 120px 120px 70px!important;align-items:center!important;gap:10px!important;padding:16px!important;margin:0 0 9px!important;border:1px solid var(--ix-border)!important;border-radius:18px!important;background:var(--ix-surface)!important;box-shadow:none!important; }
 .grid-row:hover { transform:translateY(-1px);box-shadow:var(--ix-shadow)!important;background:var(--ix-surface)!important; }
 .grid-col { min-width:0!important;overflow:visible!important;white-space:normal!important;padding:0!important;display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important;font-size:.78rem!important; }

@@ -756,8 +756,9 @@ def live_predictions_by_date(request):
 
         # Use the configured multi-provider merger and the shared canonical
         # persistence path used by scheduled fixture ingestion.
-        from .fixture_sources import fetch_fixture_matches_by_date
+        from .fixture_sources import fetch_fixture_matches_by_date, reconcile_provider_fixtures
         matches = fetch_fixture_matches_by_date(API_KEY, competition_code, match_date)
+        matches = reconcile_provider_fixtures(competition_code, match_date, matches)
         if not matches:
             message = "No matches found for the selected competition and date."
         else:

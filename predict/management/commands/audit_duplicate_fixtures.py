@@ -11,6 +11,31 @@ from predict.utils import (
 )
 
 
+def _completed_scores(rows):
+    return {
+        (row.actual_home_goals, row.actual_away_goals)
+        for row in rows
+        if row.actual_home_goals is not None and row.actual_away_goals is not None
+    }
+
+
+def _score_text(row):
+    if row.actual_home_goals is None or row.actual_away_goals is None:
+        return "none"
+    return f"{row.actual_home_goals}-{row.actual_away_goals}"
+
+
+def _graded_copies_disagree(picks):
+    """True when graded copies of one Top Pick record different outcomes."""
+    outcomes = {
+        ((pick.tip or "").strip().casefold(), pick.is_correct,
+         (pick.actual_tip or "").strip().casefold())
+        for pick in picks
+        if pick.is_correct is not None
+    }
+    return len(outcomes) > 1
+
+
 class Command(BaseCommand):
     help = (
         "Audit duplicate MatchPrediction fixtures. Defaults to a read-only report; "
@@ -83,13 +108,12 @@ class Command(BaseCommand):
         )
         for key, rows in cross_competition_duplicates:
             self.stdout.write(
-                f"\\nCROSS-COMPETITION | {key[0]} | {rows[0].home_team} vs {rows[0].away_team}"
+                f"\nCROSS-COMPETITION | {key[0]} | {rows[0].home_team} vs {rows[0].away_team}"
             )
             for row in rows:
-                has_score = row.actual_home_goals is not None and row.actual_away_goals is not None
                 self.stdout.write(
                     f"  id={row.pk} competition={row.competition!r} "
-                    f"match_id={row.match_id!r} status={row.status} score={has_score}"
+                    f"match_id={row.match_id!r} status={row.status} score={_score_text(row)}"
                 )
 
         for key, rows in duplicates:
@@ -97,11 +121,10 @@ class Command(BaseCommand):
                 f"\n{key[0]} | {key[1]} | {rows[0].home_team} vs {rows[0].away_team}"
             )
             for row in rows:
-                has_score = row.actual_home_goals is not None and row.actual_away_goals is not None
                 has_odds = MatchOdds.objects.filter(match=row).exists()
                 self.stdout.write(
                     f"  id={row.pk} match_id={row.match_id!r} status={row.status} "
-                    f"score={has_score} odds={has_odds}"
+                    f"score={_score_text(row)} odds={has_odds}"
                 )
 
         if include_cross:
@@ -115,11 +138,33 @@ class Command(BaseCommand):
                 f"redundant rows: {sum(len(rows) - 1 for _, rows in duplicates)}."
             )
 
+        conflicting = [(key, rows) for key, rows in duplicates if len(_completed_scores(rows)) > 1]
+        for key, rows in conflicting:
+            self.stdout.write(self.style.ERROR(
+                f"Will skip (providers report different final scores, check by hand): "
+                f"{rows[0].match_date} | {rows[0].home_team} vs {rows[0].away_team}: "
+                f"{sorted(_completed_scores(rows))} ids={[row.pk for row in rows]}"
+            ))
+        self.stdout.write(
+            f"Prediction groups --apply will merge: {len(duplicates) - len(conflicting)}; "
+            f"will skip: {len(conflicting)}."
+        )
+
         top_pick_duplicates = self._top_pick_duplicates() if include_cross else []
         if include_cross:
+            skipped_picks = [picks for picks in top_pick_duplicates if _graded_copies_disagree(picks)]
             self.stdout.write(
                 f"Duplicate Top Pick groups: {len(top_pick_duplicates)}; redundant picks: "
                 f"{sum(len(picks) - 1 for picks in top_pick_duplicates)}."
+            )
+            for picks in skipped_picks:
+                self.stdout.write(self.style.ERROR(
+                    "Will skip Top Picks whose graded copies disagree: "
+                    + ", ".join(f"id={p.pk} tip={p.tip} correct={p.is_correct}" for p in picks)
+                ))
+            self.stdout.write(
+                f"Top Pick groups --apply will clean: {len(top_pick_duplicates) - len(skipped_picks)}; "
+                f"will skip: {len(skipped_picks)}."
             )
 
         if not options["apply"]:
@@ -135,11 +180,7 @@ class Command(BaseCommand):
             for key, rows in duplicates:
                 # Conflicting completed scores need human review. Do not choose
                 # one provider's result and silently discard the other.
-                completed_scores = {
-                    (row.actual_home_goals, row.actual_away_goals)
-                    for row in rows
-                    if row.actual_home_goals is not None and row.actual_away_goals is not None
-                }
+                completed_scores = _completed_scores(rows)
                 if len(completed_scores) > 1:
                     self.stdout.write(self.style.ERROR(
                         f"Skipped conflicting results for {key[0]} | {key[1]} | "
@@ -244,11 +285,12 @@ class Command(BaseCommand):
 
             deleted_picks = 0
             for picks in top_pick_duplicates:
-                settled = [pick for pick in picks if pick.is_correct is not None]
-                if len(settled) > 1:
-                    # Two graded picks are slip history; do not rewrite it.
+                if _graded_copies_disagree(picks):
+                    # Graded copies with different outcomes are conflicting
+                    # history; leave them for a person to resolve. Copies that
+                    # agree are true duplicates and keeping one loses nothing.
                     self.stdout.write(self.style.ERROR(
-                        f"Skipped Top Picks with several graded results: "
+                        f"Skipped Top Picks whose graded copies disagree: "
                         f"{[pick.pk for pick in picks]}"
                     ))
                     continue

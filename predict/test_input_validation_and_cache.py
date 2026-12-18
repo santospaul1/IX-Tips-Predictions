@@ -96,3 +96,12 @@ class CacheLayoutTests(TestCase):
         )
         self.client.get("/api/v1/predictions/", {"date": "2026-12-18"})
         self.assertEqual(caches["default"].get("training-data"), "keep")
+
+
+class CacheKeyWarningTests(TestCase):
+    def test_readable_team_name_keys_do_not_warn(self):
+        import warnings as _warnings
+        with _warnings.catch_warnings(record=True) as caught:
+            caches["default"].set("team_meta::FC Juárez", {"x": 1}, 60)
+            self.assertEqual(caches["default"].get("team_meta::FC Juárez"), {"x": 1})
+        self.assertEqual([w for w in caught if w.category.__name__ == "CacheKeyWarning"], [])
