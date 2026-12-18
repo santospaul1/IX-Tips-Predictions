@@ -89,9 +89,9 @@
         {% endif %}
       </span>
       {% if match.actual_winner %}{% if match.winner == match.actual_winner %}
-      <span class="ix2-tip won" title="Tip {{ match.winner }} was correct">{{ match.winner }}<i class='bx bx-check' aria-hidden="true"></i><span class="ix2-sr">, correct</span></span>
+      <span class="ix2-tip won" title="Tip {{ match.winner }} was correct">{{ match.winner }}<span class="ix2-sr">, correct</span></span>
       {% else %}
-      <span class="ix2-tip lost" title="Tip {{ match.winner }} was wrong; result {{ match.actual_winner }}">{{ match.winner }}<i class='bx bx-x' aria-hidden="true"></i><span class="ix2-sr">, wrong</span></span>
+      <span class="ix2-tip lost" title="Tip {{ match.winner }} was wrong; result {{ match.actual_winner }}">{{ match.winner }}<span class="ix2-sr">, wrong</span></span>
       {% endif %}{% else %}
       <span class="ix2-tip t{{ match.winner }}" title="{% if match.winner == '1' %}Home win{% elif match.winner == '2' %}Away win{% else %}Draw{% endif %}">{{ match.winner }}</span>
       {% endif %}

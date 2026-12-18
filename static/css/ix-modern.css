@@ -244,15 +244,14 @@ html body.ix2 .badge { border-radius: 999px; font-weight: 600; }
 .ix2-xg-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--ix-blue-fill); }
 .ix2-xg-bar span { display: block; background: var(--ix-accent-strong); }
 html body.ix2.dark .ix2-xg-bar span { background: var(--ix-accent); }
-.ix2-tip { justify-self: center; min-width: 40px; height: 34px; padding: 0 8px; border-radius: 10px; display: grid; place-items: center; font-family: var(--ix-display); font-weight: 700; font-size: 15px; }
+.ix2-tip { justify-self: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-family: var(--ix-display); font-weight: 700; font-size: 15px; }
 .ix2-tip.t1 { background: var(--ix-accent); color: var(--ix-accent-ink); }
 .ix2-tip.tX { background: var(--ix-surface-muted); color: var(--ix-text); border: 1px solid var(--ix-border-strong); }
 .ix2-tip.t2 { background: var(--ix-blue-fill); color: #0C110E; }
-/* Settled tips: solid fill plus an icon, so the result reads without colour. */
-.ix2-tip.won, .ix2-tip.lost { gap: 1px; grid-auto-flow: column; padding: 0 6px; border: 0; }
+/* Settled tips: solid green when correct, solid red when wrong. */
+.ix2-tip.won, .ix2-tip.lost { border: 0; }
 .ix2-tip.won { background: var(--ix-win-fill); color: #052E14; }
 .ix2-tip.lost { background: var(--ix-loss-fill); color: #2B0A00; }
-.ix2-tip.won i, .ix2-tip.lost i { font-size: 17px; }
 .ix2-odds { text-align: right; font-family: var(--ix-display); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ix-text); }
 .ix2-odds.none { color: var(--ix-faint); font-weight: 500; }
 .ix2-empty { padding: 48px 24px; text-align: center; color: var(--ix-muted); background: var(--ix-surface); border: 1px dashed var(--ix-border-strong); border-radius: var(--ix-radius); }
