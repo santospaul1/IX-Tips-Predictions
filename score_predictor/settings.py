@@ -204,6 +204,11 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 FOOTBALL_DATA_API_KEY = os.environ.get("FOOTBALL_DATA_API_KEY", "")
 ODDS_API_KEY = os.environ.get("ODDS_API_KEY", "")
+# OddsPapi (free plan: 250 requests/month) fills prices other feeds miss.
+ODDSPAPI_API_KEY = os.environ.get("ODDSPAPI_API_KEY", "")
+ODDSPAPI_BOOKMAKER = os.environ.get("ODDSPAPI_BOOKMAKER", "betika")
+ODDSPAPI_DAILY_CALLS = os.environ.get("ODDSPAPI_DAILY_CALLS", "6")
+ODDSPAPI_MONTHLY_BUDGET = os.environ.get("ODDSPAPI_MONTHLY_BUDGET", "240")
 FOOTBALL_DATA_BASE_URL = os.environ.get(
     "FOOTBALL_DATA_BASE_URL", "https://api.football-data.org/v4"
 )

@@ -516,8 +516,11 @@ def get_actual_scorer_names(competition_code, match_date, home_team, away_team):
     return None
 
 
-def upsert_match_odds(prediction, odds, bookmaker=None):
-    """Persist only supplied prices so partial feeds never erase valid markets."""
+def upsert_match_odds(prediction, odds, bookmaker=None, fill_only=False):
+    """Persist only supplied prices so partial feeds never erase valid markets.
+
+    fill_only: a lower-priority feed only fills markets that are still empty.
+    """
     if not prediction or not odds:
         return None
 
@@ -537,11 +540,18 @@ def upsert_match_odds(prediction, odds, bookmaker=None):
     changed_fields = []
     for market_key, model_field in field_map.items():
         value = odds.get(market_key)
+        if fill_only and getattr(odds_obj, model_field) is not None:
+            continue
         if value is not None and getattr(odds_obj, model_field) != value:
             setattr(odds_obj, model_field, value)
             changed_fields.append(model_field)
 
     source_updates = odds.get("market_sources") or {}
+    if fill_only:
+        source_updates = {
+            key: source for key, source in source_updates.items()
+            if key in field_map and field_map[key] in changed_fields
+        }
     if source_updates:
         merged_sources = dict(odds_obj.market_sources or {})
         merged_sources.update(source_updates)
@@ -550,6 +560,8 @@ def upsert_match_odds(prediction, odds, bookmaker=None):
             changed_fields.append("market_sources")
 
     selected_bookmaker = bookmaker or odds.get("bookmaker")
+    if fill_only and odds_obj.bookmaker:
+        selected_bookmaker = None
     if selected_bookmaker and odds_obj.bookmaker != selected_bookmaker:
         odds_obj.bookmaker = selected_bookmaker
         changed_fields.append("bookmaker")
@@ -566,7 +578,7 @@ def resolve_prediction_odds(prediction):
         return None
 
 
-def _persist_odds_events(candidate_predictions, odds_data):
+def _persist_odds_events(candidate_predictions, odds_data, fill_only=False):
     """Match provider events unambiguously and persist their available markets."""
     prediction_map = {}
     for prediction in candidate_predictions:
@@ -610,7 +622,7 @@ def _persist_odds_events(candidate_predictions, odds_data):
         ):
             continue
 
-        upsert_match_odds(candidates[0], odds, bookmaker=odds.get("bookmaker"))
+        upsert_match_odds(candidates[0], odds, bookmaker=odds.get("bookmaker"), fill_only=fill_only)
         saved_count += 1
 
     return saved_count

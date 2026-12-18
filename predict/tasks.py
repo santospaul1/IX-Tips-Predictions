@@ -250,6 +250,13 @@ def refresh_daily_odds_cache():
     from .views import update_all_odds
 
     updated = update_all_odds()
+    try:
+        from .oddspapi import refresh_oddspapi_odds
+        oddspapi_summary = refresh_oddspapi_odds()
+        logger.info("OddsPapi refresh: %s", oddspapi_summary)
+    except Exception as exc:  # a gap-filling source must never stop the job
+        logger.warning("OddsPapi refresh failed: %s", exc)
+        oddspapi_summary = {"error": str(exc)}
     stored_top_picks = {}
     for variant in ("1", "2", "3", "4", "5", "6", "7"):
         limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
@@ -257,6 +264,7 @@ def refresh_daily_odds_cache():
         stored_top_picks[variant] = store_top_pick_for_date(top_predictions, variant=variant)
     return {
         "odds_updates": updated,
+        "oddspapi": oddspapi_summary,
         "stored_top_picks": stored_top_picks,
     }
 
