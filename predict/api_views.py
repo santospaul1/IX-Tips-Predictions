@@ -262,7 +262,9 @@ def api_predictions_v1(request):
 
     kickoff_cache = {
         (p.competition, str(p.match_date), p.home_team, p.away_team):
-            get_cached_kickoff_time(p.competition, p.match_date, p.home_team, p.away_team)
+            get_cached_kickoff_time(
+                p.competition, p.match_date, p.home_team, p.away_team, kickoff_at=p.kickoff_at,
+            )
         for p in predictions
     }
 

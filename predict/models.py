@@ -45,6 +45,8 @@ class MatchPrediction(models.Model):
     # Fixture provider that supplied this row (e.g. FD, UK, AF). Used to let
     # the competition's main provider replace rows a fallback stored earlier.
     source_provider = models.CharField(max_length=20, null=True, blank=True)
+    # Kick-off moment from the fixture feed; null when the feed gives a date only.
+    kickoff_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.home_team} vs {self.away_team} ({self.match_date})"

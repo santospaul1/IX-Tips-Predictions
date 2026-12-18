@@ -45,6 +45,7 @@ from .constants import (
 from .grading import VOID_TIPS, grade_tip, slip_outcome
 from .request_context import allow_heavy_work, in_web_request
 from .utils import (
+    parse_kickoff_at,
     _market_odds_value,
     dedupe_fixture_rows,
     fixture_identity_key,
@@ -292,13 +293,8 @@ def fixture_meta_cache_key(competition_code, match_date, home_team, away_team):
 
 
 def format_kickoff_time(utc_date):
-    if not utc_date:
-        return ""
-    try:
-        parsed = datetime.fromisoformat(utc_date.replace("Z", "+00:00"))
-        return timezone.localtime(parsed).strftime("%H:%M")
-    except ValueError:
-        return ""
+    parsed = parse_kickoff_at(utc_date)
+    return timezone.localtime(parsed).strftime("%H:%M") if parsed else ""
 
 
 def normalize_team_lookup_key(name):
@@ -399,6 +395,7 @@ def refresh_prediction_statuses(competition_code, match_date, force=False):
             {"kickoff_time": format_kickoff_time(match.get("utcDate"))},
             timeout=60 * 60 * 12,
         )
+        kickoff_at = parse_kickoff_at(match.get("utcDate"))
 
         candidates = predictions.get((_team_key(home_team), _team_key(away_team)), [])
         # A normalized name pair can still be ambiguous if duplicate fixtures
@@ -410,6 +407,9 @@ def refresh_prediction_statuses(competition_code, match_date, force=False):
 
         normalized_status = normalize_api_match_status(match.get("status"))
         changed = prediction.status != normalized_status
+        if kickoff_at and prediction.kickoff_at != kickoff_at:
+            prediction.kickoff_at = kickoff_at
+            changed = True
         prediction.status = normalized_status
 
         if normalized_status == "FINISHED":
@@ -448,7 +448,9 @@ def refresh_prediction_statuses(competition_code, match_date, force=False):
     return updated
 
 
-def get_cached_kickoff_time(competition_code, match_date, home_team, away_team):
+def get_cached_kickoff_time(competition_code, match_date, home_team, away_team, kickoff_at=None):
+    if kickoff_at:
+        return timezone.localtime(kickoff_at).strftime("%H:%M")
     match_date_str = match_date.isoformat() if isinstance(match_date, date) else str(match_date)
     cached = cache.get(fixture_meta_cache_key(competition_code, match_date_str, home_team, away_team), {})
     return cached.get("kickoff_time", "")
@@ -1124,6 +1126,7 @@ def top_picks_view(request):
             pick.get("match_date"),
             metadata_home_name,
             metadata_away_name,
+            kickoff_at=matched_prediction.kickoff_at if matched_prediction else None,
         )
         enriched_pick["detail_url"] = build_match_detail_url(matched_prediction, source="top_picks") if matched_prediction else None
         enriched_picks.append(enriched_pick)
@@ -1418,7 +1421,7 @@ def build_market_pick_rows(group_key=None, market_name=None, scope_key=None, sor
         meta_away = get_team_metadata(prediction.away_team, prediction.competition)
         rows.append({
             "match_date": prediction.match_date,
-            "match_time": get_cached_kickoff_time(prediction.competition, prediction.match_date, prediction.home_team, prediction.away_team),
+            "match_time": get_cached_kickoff_time(prediction.competition, prediction.match_date, prediction.home_team, prediction.away_team, kickoff_at=prediction.kickoff_at),
             "competition": normalize_display_competition_name(
                 competitions.get(prediction.competition, prediction.competition),
                 code=prediction.competition,
@@ -2158,6 +2161,7 @@ def build_match_detail_context(prediction, source=None):
             prediction.match_date,
             prediction.home_team,
             prediction.away_team,
+            kickoff_at=prediction.kickoff_at,
         ),
         "bookmaker": getattr(odds_obj, "bookmaker", None) if odds_obj else None,
         "predicted_score": f"{prediction.predicted_home_goals} - {prediction.predicted_away_goals}",
@@ -2166,6 +2170,8 @@ def build_match_detail_context(prediction, source=None):
         "scorelines": scorelines,
         "top_score": scorelines[0] if scorelines else None,
         "scorer_row": scorer_row,
+        "home_form": get_team_recent_form(prediction.home_team, prediction.competition),
+        "away_form": get_team_recent_form(prediction.away_team, prediction.competition),
         "feature_snapshot": {
             "form_gap": round(float(feature_snapshot.get("form_gap", 0.0)), 2),
             "elo_gap": round(float(feature_snapshot.get("elo_gap", 0.0)), 1),
@@ -2448,7 +2454,7 @@ def build_combo_builder_context(size=5, market_filter="", style="safe"):
             priced_legs += 1
         combo_rows.append({
             "match_date": prediction.match_date,
-            "match_time": get_cached_kickoff_time(prediction.competition, prediction.match_date, prediction.home_team, prediction.away_team),
+            "match_time": get_cached_kickoff_time(prediction.competition, prediction.match_date, prediction.home_team, prediction.away_team, kickoff_at=prediction.kickoff_at),
             "competition": normalize_display_competition_name(
                 competitions.get(prediction.competition, prediction.competition),
                 code=prediction.competition,
@@ -2874,6 +2880,7 @@ def predictions_view(request):
             "match_date": prediction.match_date.strftime("%Y-%m-%d"),
             "match_time": get_cached_kickoff_time(
                 comp_code, prediction.match_date, prediction.home_team, prediction.away_team,
+                kickoff_at=prediction.kickoff_at,
             ),
             "competition": normalize_display_competition_name(
                 competition_name, code=comp_code,
@@ -3068,6 +3075,7 @@ def build_correct_score_rows(match_date_str=None):
                 prediction.match_date,
                 prediction.home_team,
                 prediction.away_team,
+                kickoff_at=prediction.kickoff_at,
             ),
             "competition": normalize_display_competition_name(
                 competitions.get(prediction.competition, prediction.competition),
@@ -3184,6 +3192,7 @@ def build_anytime_scorer_rows(match_date_str=None):
                 prediction.match_date,
                 prediction.home_team,
                 prediction.away_team,
+                kickoff_at=prediction.kickoff_at,
             ),
             "competition": normalize_display_competition_name(
                 competitions.get(competition_code, competition_code),

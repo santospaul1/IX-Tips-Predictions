@@ -82,3 +82,26 @@ class LogoDiscoveryTests(SimpleTestCase):
     def test_fuller_name_breaks_catalogue_tie_but_bare_name_does_not(self):
         self.assertIn("racing-club", get_football_team_logo_url("Racing Club", "ARG") or "")
         self.assertIsNone(get_football_team_logo_url("Racing", "ARG"))
+
+
+class KickoffParsingTests(SimpleTestCase):
+    def test_real_kickoffs_parse_and_date_only_feeds_do_not(self):
+        from predict.utils import parse_kickoff_at
+
+        self.assertEqual(parse_kickoff_at("2026-12-18T19:30:00Z").hour, 19)
+        self.assertEqual(parse_kickoff_at("2026-12-18T20:00:00+01:00").utcoffset().total_seconds(), 3600)
+        self.assertIsNone(parse_kickoff_at("2026-12-18"))
+        self.assertIsNone(parse_kickoff_at("2026-12-18T00:00:00Z"))  # UK CSV without a time
+        self.assertIsNone(parse_kickoff_at(None))
+        self.assertIsNone(parse_kickoff_at("not a date"))
+
+
+class RecentFormLookupTests(SimpleTestCase):
+    def test_form_is_found_under_the_canonical_team_key(self):
+        from unittest import mock
+
+        from predict import utils
+
+        profiles = {utils._normalize_team_lookup_value("SV Werder Bremen"): {"overall_points": [0, 1, 3, 3, 3, 1]}}
+        with mock.patch.object(utils.cache, "get", return_value=profiles):
+            self.assertEqual(utils.get_team_recent_form("Bremen", "BL1"), ["D", "W", "W", "W", "D"])

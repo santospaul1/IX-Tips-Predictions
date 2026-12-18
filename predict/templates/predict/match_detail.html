@@ -39,6 +39,14 @@
 .md-chip { display: inline-block; padding: 3px 9px; border-radius: 999px; background: var(--ix-surface-muted); color: var(--ix-muted); font-size: 12px; }
 .md-score-chip { display: inline-grid; place-items: center; min-width: 54px; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--ix-surface-muted); border: 1px solid var(--ix-border); font-family: var(--ix-display); font-weight: 700; font-variant-numeric: tabular-nums; }
 .md-score-chip.top { background: var(--ix-accent); border-color: var(--ix-accent); color: var(--ix-accent-ink); }
+.md-last5 { display: grid; gap: 10px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--ix-border); }
+.md-last5 > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.md-last5-team { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-last5-row { display: inline-flex; gap: 6px; flex: none; }
+.md-last5-row b { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-family: var(--ix-display); font-size: 12px; font-weight: 700; }
+.md-last5-row b.w { background: var(--ix-win-fill); color: #052E14; }
+.md-last5-row b.d { background: #E0B341; color: #2A1F00; }
+.md-last5-row b.l { background: var(--ix-loss-fill); color: #2B0A00; }
 .md-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; }
 .md-stats div { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--ix-border); font-size: 14px; }
 .md-stats div:nth-child(-n+2) { border-top: 0; padding-top: 0; }

@@ -1,5 +1,12 @@
 <section class="md-panel md-form">
     <h3>Form and matchup</h3>
+    {% if home_form or away_form %}
+    <div class="md-last5">
+      <div><span class="md-last5-team">{{ home_team }}</span>{% include "predict/partials/match_detail/last5.html" with form=home_form %}</div>
+      <div><span class="md-last5-team">{{ away_team }}</span>{% include "predict/partials/match_detail/last5.html" with form=away_form %}</div>
+      <p class="md-empty mb-0">Last five league results, oldest to newest.</p>
+    </div>
+    {% endif %}
     <dl class="md-stats">
       <div><dt>Home recent scored</dt><dd>{{ feature_snapshot.home_recent_scored }}</dd></div>
       <div><dt>Away recent scored</dt><dd>{{ feature_snapshot.away_recent_scored }}</dd></div>

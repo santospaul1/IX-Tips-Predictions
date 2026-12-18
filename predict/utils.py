@@ -1982,6 +1982,22 @@ def _store_team_profiles(competition_code, bundle):
         logger.warning(f" Could not store team_profiles for {competition_code}: {e}")
 
 
+def parse_kickoff_at(utc_date):
+    """Aware kick-off datetime from a feed's utcDate, or None for a date only.
+
+    Feeds without a clock send a bare date, and the UK CSV fills a missing
+    time with midnight UTC; neither is a real kick-off.
+    """
+    value = str(utc_date or "").strip()
+    if "T" not in value or value.endswith("T00:00:00Z"):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def get_team_recent_form(team_name, competition_code, limit=5):
     """Return list of recent result letters oldest→newest, e.g. ['W','D','L','W','W']."""
     team_profiles = None
@@ -2006,7 +2022,8 @@ def get_team_recent_form(team_name, competition_code, limit=5):
 
     if not team_profiles:
         return []
-    profile = team_profiles.get(team_name)
+    # Profiles are keyed by the canonical team key (see _build_profiles_from_history).
+    profile = team_profiles.get(_normalize_team_lookup_value(team_name)) or team_profiles.get(team_name)
     if not profile:
         return []
     points = profile.get("overall_points", [])[-limit:]
@@ -2641,6 +2658,9 @@ def save_predictions(matches, model_home=None, model_away=None, le=None, match_d
                 }
                 if match.get("_source_provider"):
                     prediction_fields["source_provider"] = match["_source_provider"]
+                kickoff_at = parse_kickoff_at(utc)
+                if kickoff_at:
+                    prediction_fields["kickoff_at"] = kickoff_at
                 if existing_obj is not None and existing_obj.status not in {"FINISHED", "AWARDED"}:
                     obj = existing_obj
                     for field, value in prediction_fields.items():

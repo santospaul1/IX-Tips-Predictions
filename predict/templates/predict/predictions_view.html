@@ -58,9 +58,10 @@
     {% for match in league.matches %}
     <a class="ix2-match" href="{{ match.detail_url }}" aria-label="{{ match.home_team }} against {{ match.away_team }}, predicted {{ match.predicted_home_goals }}–{{ match.predicted_away_goals }}, tip {{ match.winner }}">
       <span class="ix2-kick">
-        {% if match.status == "FINISHED" %}<small>FT</small>{% if match.match_time %}{{ match.match_time }}{% endif %}
-        {% elif match.status == "IN_PLAY" or match.status == "PAUSED" %}<small style="color:var(--ix-win)">Live</small>{{ match.match_time }}
-        {% else %}{{ match.match_time|default:"TBC" }}{% endif %}
+        <span class="ix2-kick-time">{{ match.match_time|default:"—" }}</span>
+        {% if match.status == "FINISHED" %}<small>FT</small>
+        {% elif match.status == "LIVE" or match.status == "IN_PLAY" or match.status == "PAUSED" %}<small class="live">Live</small>
+        {% elif match.status == "POSTPONED" or match.status == "CANCELLED" or match.status == "SUSPENDED" %}<small class="off">{{ match.status|title }}</small>{% endif %}
       </span>
       <span class="ix2-team home">
         <span class="ix2-team-text">

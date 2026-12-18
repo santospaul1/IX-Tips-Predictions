@@ -1,0 +1,1 @@
+<span class="md-last5-row">{% for r in form %}<b class="{{ r|lower }}" title="{% if r == 'W' %}Win{% elif r == 'D' %}Draw{% else %}Loss{% endif %}">{{ r }}</b>{% empty %}<span class="md-empty">No recent results</span>{% endfor %}</span>
