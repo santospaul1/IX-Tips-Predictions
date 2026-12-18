@@ -733,6 +733,78 @@ def _match_teams(match):
     return home, away
 
 
+RESCHEDULE_WINDOW_DAYS = 7
+
+
+def _drop_rescheduled_copies(competition_code, day, provider, matches, rank, current_rank):
+    """One match stored on two dates: keep the date the best feed reports.
+
+    Feeds publish provisional dates and move matches later, and a date-only
+    feed can disagree with the main one by a day, so the same match ended up
+    stored on 19 and 20 December. The same home and away teams in the same
+    competition within RESCHEDULE_WINDOW_DAYS is one match (a two-legged tie
+    swaps home and away, so it is never merged). Unstarted copies on other
+    dates from an equal or lower-ranked feed are removed; when a better-ranked
+    feed already holds the match on another date, the incoming copy is
+    skipped instead. Returns the matches to save.
+    """
+    from datetime import timedelta
+
+    from .models import MatchPrediction, TopPick
+    from .utils import fixture_identity_key
+
+    def pair(match_day, home, away):
+        return fixture_identity_key(match_day, home, away, competition_code)[1:]
+
+    nearby = [
+        row for row in MatchPrediction.objects.filter(
+            competition=competition_code,
+            match_date__gte=day - timedelta(days=RESCHEDULE_WINDOW_DAYS),
+            match_date__lte=day + timedelta(days=RESCHEDULE_WINDOW_DAYS),
+        ).exclude(match_date=day)
+    ]
+    if not nearby:
+        return matches
+    by_pair = {}
+    for row in nearby:
+        by_pair.setdefault(pair(row.match_date, row.home_team, row.away_team), []).append(row)
+
+    kept, removed = [], []
+    for match in matches:
+        home, away = _match_teams(match)
+        copies = by_pair.get(pair(day, home, away), []) if home and away and not match.get("_supplement") else []
+        if any(
+            row.actual_home_goals is not None
+            or str(row.status or "").upper() in _STARTED_STATUSES
+            or (row.source_provider and rank(row.source_provider) < current_rank)
+            for row in copies
+        ):
+            # Already played, or a better feed dates it elsewhere: keep that.
+            logger.info(
+                "FIXTURE_RECONCILE competition=%s date=%s provider=%s skipped=%s vs %s "
+                "reason=stored on %s by a better-ranked feed or already played",
+                competition_code, day, provider, home, away,
+                ",".join(str(row.match_date) for row in copies),
+            )
+            continue
+        removed.extend(copies)
+        kept.append(match)
+
+    for row in removed:
+        TopPick.objects.filter(
+            match_date=row.match_date, home_team=row.home_team, away_team=row.away_team,
+            is_correct__isnull=True, slip_batch__isnull=True,
+        ).delete()
+        row.delete()
+    if removed:
+        logger.info(
+            "FIXTURE_RECONCILE competition=%s date=%s provider=%s removed_rescheduled=%s",
+            competition_code, day, provider,
+            [f"{row.home_team} vs {row.away_team} on {row.match_date}" for row in removed],
+        )
+    return kept
+
+
 def reconcile_provider_fixtures(competition_code, match_date, matches):
     """
     Keep one provider's fixtures per competition and date.
@@ -792,6 +864,10 @@ def reconcile_provider_fixtures(competition_code, match_date, matches):
         home, away = _match_teams(match)
         if home and away:
             incoming.add(identity(home, away))
+
+    matches = _drop_rescheduled_copies(
+        competition_code, day, provider, matches, rank, current_rank,
+    )
 
     if any(row.source_provider and rank(row.source_provider) < current_rank for row in rows):
         kept = []

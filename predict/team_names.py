@@ -114,6 +114,8 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "sporting gijon": "sporting gijon",
     "real valladolid cf": "real valladolid",
     "racing de santander": "racing santander",
+    "r racing club": "racing santander",
+    "santander": "racing santander",
     "sport gijon": "sporting gijon",
     # Italy
     "ac milan": "milan",
@@ -256,6 +258,28 @@ FOOTBALL_TEAM_LOGO_ALIASES = {
     "jef united ichih": "jef united chiba",
 }
 
+# The Kenyan Premier League feed sends three-letter codes. Verified against
+# OddsPapi's FKF Premier League fixtures (tournament 1644) by date and
+# opponent; used for matching (aliases below) and for display.
+KENYA_TEAM_CODES = {
+    "KHB": "Kakamega Homeboyz",
+    "NAI": "Nairobi United",
+    "POS": "Posta Rangers",
+    "AFC": "AFC Leopards",
+    "MAT": "Mathare United",
+    "KPL": "Kenya Police",
+    "GOR": "Gor Mahia",
+    "MAR": "Mara Sugar",
+    "MUR": "Murang'a Seal",
+    "BAN": "Bandari",
+    "SHA": "Shabana",
+    "KCB": "Kenya Commercial Bank",
+    "TUS": "Tusker",
+    "ULI": "Ulinzi Stars",
+    "APS": "APS Bomet",
+    "3K": "3K FC",
+}
+
 # Spellings used by fixture/result providers and model training data.
 PROVIDER_TEAM_ALIASES = {
     "manchester utd": "manchester united",
@@ -299,6 +323,10 @@ PROVIDER_TEAM_ALIASES = {
     "ca paranaense": "athletico paranaense",
     "sc recife": "sport recife",
     "cd nacional": "nacional da madeira",
+    # Kenya: codes and the longer names other feeds use.
+    **{code.casefold(): name.casefold() for code, name in KENYA_TEAM_CODES.items()},
+    "leopards": "afc leopards",
+    "muranga seal": "murang a seal",
 }
 
 

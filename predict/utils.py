@@ -2457,6 +2457,8 @@ def normalize_display_team_name(name, fallback=None, max_length=14):
         "سيراميكا كليوباترا": "Ceramica Cleopatra",
     }
     candidate = arabic_team_aliases.get(candidate, candidate)
+    from .team_names import KENYA_TEAM_CODES
+    candidate = KENYA_TEAM_CODES.get(candidate, candidate)
 
     # Do not expose Arabic-script names in UI when no verified alias exists.
     if any(0x0600 <= ord(char) <= 0x06FF for char in candidate):

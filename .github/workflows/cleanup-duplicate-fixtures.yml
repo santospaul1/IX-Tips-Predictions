@@ -17,6 +17,11 @@ on:
         required: true
         type: boolean
         default: false
+      include_rescheduled:
+        description: 'Also merge one match stored on two nearby dates (rescheduled), keeping the played or best-sourced copy'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -95,7 +100,14 @@ jobs:
           echo "Applying approved duplicate fixture merge."
           "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures --apply "${AUDIT_ARGS[@]}" | tee "$APPLY_LOG"
 
+          if [[ "${{ inputs.include_rescheduled }}" == "true" ]]; then
+            echo "Merging matches stored on two nearby dates."
+            "${COMPOSE[@]}" exec -T app python manage.py merge_rescheduled_fixtures | tee -a "$BEFORE_LOG"
+            "${COMPOSE[@]}" exec -T app python manage.py merge_rescheduled_fixtures --apply | tee -a "$APPLY_LOG"
+            "${COMPOSE[@]}" exec -T app python manage.py merge_rescheduled_fixtures | tee -a "$AFTER_LOG"
+          fi
+
           echo "Running post-cleanup read-only audit."
-          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures "${AUDIT_ARGS[@]}" | tee "$AFTER_LOG"
+          "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures "${AUDIT_ARGS[@]}" | tee -a "$AFTER_LOG"
 
           echo "Cleanup workflow completed. Backup and audit logs are retained in $BACKUP_DIR."
