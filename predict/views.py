@@ -68,7 +68,7 @@ from .utils import (
     market_edge,
     predict_match_outcome,
     preprocess_api_data,
-    #store_top_pick_for_date,
+    store_top_pick_for_date,
     score_top_pick_markets,
     train_models,
     get_league_table,
@@ -886,47 +886,6 @@ def live_predictions_by_date(request):
     })
 
 
-# -------------------------
-# UPDATED get_top_predictions (uses odds + confidence heuristics)
-# -------------------------
-from datetime import date
-from .models import MatchPrediction
-
-# -------------------------
-# store_top_pick_for_date (uses picks format above)
-# -------------------------
-def store_top_pick_for_date(predictions_by_date, specific_date=None, variant="1"):
-    """
-    Save top picks (from get_top_predictions-like structure) to TopPick DB.
-    predictions_by_date: dict date_str -> list of picks
-    """
-    for date_str, picks in predictions_by_date.items():
-        try:
-            match_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-        except Exception:
-            continue
-
-        for p in picks:
-            home_name = p["home_team"]
-            away_name = p["away_team"]
-            tip = p["tip"]
-            confidence = p.get("confidence", 0)
-            odds_val = p.get("odds", 0.0)
-
-            TopPick.objects.update_or_create(
-                match_date=match_date,
-                home_team=home_name,
-                away_team=away_name,
-                variant=variant,
-                defaults={
-                    "tip": tip,
-                    "confidence": confidence,
-                    "odds": odds_val,
-                    "actual_tip": None,
-                    "is_correct": None,
-                }
-            )
-    cache.delete("top_pick_slip_summary_v1")
 
 
 # -------------------------
