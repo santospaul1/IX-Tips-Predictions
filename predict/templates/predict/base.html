@@ -4,6 +4,9 @@
 <head>
   <meta charset="UTF-8">
   <title>{% block title %}AdminHub{% endblock %}</title>
+  <link rel="icon" href="{% static 'img/ix-tips-mark.svg' %}" type="image/svg+xml">
+  <link rel="icon" href="{% static 'img/favicon-32.png' %}" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
@@ -158,7 +161,7 @@
 
   <section id="sidebar">
     <a href="#" class="brand">
-      <i class='bx bxs-football bx-lg'></i>
+      <img src="{% static 'img/ix-tips-mark.svg' %}" alt="" class="ix-logo-img ix-admin-logo" width="36" height="36">
       <span class="text">IX-Tips <small class="admin-brand-label">ADMIN</small></span>
     </a>
     <button id="sidebar-toggle" title="Toggle sidebar" aria-label="Toggle sidebar">

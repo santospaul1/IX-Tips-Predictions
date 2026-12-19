@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236 64" role="img" aria-labelledby="t">
+  <title id="t">IX-Tips</title>
+  <rect width="64" height="64" rx="15" fill="#0b1115"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 17v30" stroke="#a8e65b" stroke-width="7"/>
+    <path d="M29 17l19 30" stroke="#78bd35" stroke-width="7"/>
+    <path d="M29 47l17-27" stroke="#a8e65b" stroke-width="7"/>
+    <path d="M37 16.5h11.5V28" stroke="#a8e65b" stroke-width="6"/>
+  </g>
+  <text x="78" y="44" font-family="Inter, 'Segoe UI', Roboto, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="-0.5" fill="currentColor">IX<tspan fill="#78bd35">-</tspan>Tips</text>
+</svg>

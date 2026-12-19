@@ -228,3 +228,5 @@ jobs:
 
           echo "Running read-only duplicate fixture audit (no database changes)."
           "${COMPOSE[@]}" exec -T app python manage.py audit_duplicate_fixtures
+          echo "Running read-only slip tip audit (no database changes)."
+          "${COMPOSE[@]}" exec -T app python manage.py audit_slip_picks

@@ -22,6 +22,11 @@ on:
         required: true
         type: boolean
         default: false
+      include_slip_picks:
+        description: 'Also remove Running Bet/Mshipi tips saved without a slip (copies and strays; history from before slips is kept)'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,6 +110,13 @@ jobs:
             "${COMPOSE[@]}" exec -T app python manage.py merge_rescheduled_fixtures | tee -a "$BEFORE_LOG"
             "${COMPOSE[@]}" exec -T app python manage.py merge_rescheduled_fixtures --apply | tee -a "$APPLY_LOG"
             "${COMPOSE[@]}" exec -T app python manage.py merge_rescheduled_fixtures | tee -a "$AFTER_LOG"
+          fi
+
+          if [[ "${{ inputs.include_slip_picks }}" == "true" ]]; then
+            echo "Removing Running Bet/Mshipi tips saved without a slip."
+            "${COMPOSE[@]}" exec -T app python manage.py audit_slip_picks | tee -a "$BEFORE_LOG"
+            "${COMPOSE[@]}" exec -T app python manage.py audit_slip_picks --apply | tee -a "$APPLY_LOG"
+            "${COMPOSE[@]}" exec -T app python manage.py audit_slip_picks | tee -a "$AFTER_LOG"
           fi
 
           echo "Running post-cleanup read-only audit."

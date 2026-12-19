@@ -5,6 +5,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block page_title %}IX-Tips{% endblock %}</title>
+  <link rel="icon" href="{% static 'img/ix-tips-mark.svg' %}" type="image/svg+xml">
+  <link rel="icon" href="{% static 'img/favicon-32.png' %}" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'css/styles.css' %}">
@@ -15,7 +18,7 @@
 <body class="{% block body_class %}{% endblock %}" data-bs-theme="light">
   <div class="ix-app">
     <aside class="ix-rail">
-      <a href="{% url 'predictions_view' %}" class="ix-rail-brand" aria-label="IX-Tips"><i class='bx bx-football'></i></a>
+      <a href="{% url 'predictions_view' %}" class="ix-rail-brand ix-rail-brand--logo" aria-label="IX-Tips"><img src="{% static 'img/ix-tips-mark.svg' %}" alt="" class="ix-logo-img" width="46" height="46"></a>
       <div class="ix-rail-nav">{% block sidebar %}{% endblock %}</div>
       <div class="ix-rail-footer"><a href="https://www.buymeacoffee.com/santos1252" title="Support IX-Tips" target="_blank" rel="noopener noreferrer"><i class='bx bxs-coffee'></i></a></div>
     </aside>
