@@ -20,6 +20,8 @@ from .utils import (
     get_league_table,
     get_or_train_model_bundle,
     get_top_predictions_for_variant,
+    top_pick_generation_limit,
+    TOP_PICK_VARIANTS,
     _collect_top_pick_candidates,
     save_predictions,
     canonical_fixture_match_id,
@@ -238,9 +240,9 @@ def update_metadata_task():
 @shared_task
 def store_daily_top_pick():
     stored = {}
-    for variant in ("1", "2", "3", "4", "5", "6", "7"):
+    for variant in TOP_PICK_VARIANTS:
         # (delete now handled atomically inside store_top_pick_for_date)
-        limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
+        limit = top_pick_generation_limit(variant)
         predictions = get_top_predictions_for_variant(limit=limit, variant=variant)
         stored[variant] = store_top_pick_for_date(predictions, variant=variant)
     return stored
@@ -258,8 +260,8 @@ def refresh_daily_odds_cache():
         logger.warning("OddsPapi refresh failed: %s", exc)
         oddspapi_summary = {"error": str(exc)}
     stored_top_picks = {}
-    for variant in ("1", "2", "3", "4", "5", "6", "7"):
-        limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
+    for variant in TOP_PICK_VARIANTS:
+        limit = top_pick_generation_limit(variant)
         top_predictions = get_top_predictions_for_variant(limit=limit, variant=variant)
         stored_top_picks[variant] = store_top_pick_for_date(top_predictions, variant=variant)
     return {

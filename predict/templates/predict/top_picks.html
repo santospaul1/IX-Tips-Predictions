@@ -116,6 +116,8 @@
   color: var(--text-secondary);
 }
 .acc-strip strong { color: var(--text-primary); font-weight: 700; }
+.acc-strip .acc-total { font-size: 0.95rem; }
+.acc-strip .acc-total strong { font-size: 1.15rem; color: var(--blue); }
 .acc-strip .acc-badge {
   padding: 2px 8px;
   border-radius: 9999px;
@@ -411,6 +413,7 @@ body.dark .top-picks-table-container{box-shadow:none!important}
       <a href="?match_date={{ selected_date|date:'Y-m-d' }}&variant=5{% if filter_label %}&filter={{ filter_label|urlencode }}{% endif %}" class="variant-pill {% if variant == '5' %}active variant-5{% endif %}">12</a>
       <a href="?match_date={{ selected_date|date:'Y-m-d' }}&variant=6" class="variant-pill {% if variant == '6' %}active{% endif %}">GG</a>
       <a href="?match_date={{ selected_date|date:'Y-m-d' }}&variant=7" class="variant-pill {% if variant == '7' %}active{% endif %}">Over 2.5</a>
+      <a href="?match_date={{ selected_date|date:'Y-m-d' }}&variant=8" class="variant-pill {% if variant == '8' %}active{% endif %}">30+ Odds</a>
     </div>
   </div>
 </div>
@@ -464,18 +467,15 @@ body.dark .top-picks-table-container{box-shadow:none!important}
 <!-- Accumulator summary: compact strip -->
 {% if accumulator_summary %}
 <div class="acc-strip">
-  <span>Accu:</span>
-  <strong>{{ accumulator_summary.legs }} legs</strong>
+  <span class="acc-total">Total odds <strong>{% if accumulator_summary.combined_odds %}{{ accumulator_summary.combined_odds|floatformat:2 }}{% else %}-{% endif %}</strong></span>
   <span>·</span>
-  <strong>{{ accumulator_summary.priced_legs }} priced</strong>
-  <span>·</span>
-  <span>Odds <strong>{% if accumulator_summary.combined_odds %}{{ accumulator_summary.combined_odds|floatformat:2 }}{% else %}-{% endif %}</strong></span>
+  <strong>{{ accumulator_summary.legs }} tips</strong>
   <span>·</span>
   <span>Conf <strong>{{ accumulator_summary.average_confidence|floatformat:1 }}%</strong></span>
   {% if accumulator_summary.fully_priced %}
   <span class="acc-badge" style="background:var(--success-bg); border:1px solid var(--success-border); color:var(--success-text);">All priced</span>
   {% else %}
-  <span class="acc-badge" style="background:var(--warning-bg); border:1px solid var(--warning-border); color:var(--warning-text);">Missing odds</span>
+  <span class="acc-badge" style="background:var(--warning-bg); border:1px solid var(--warning-border); color:var(--warning-text);" title="Tips without a bookmaker price are left out of the total">{{ accumulator_summary.unpriced_legs }} without odds</span>
   {% endif %}
 </div>
 {% endif %}
@@ -489,6 +489,8 @@ body.dark .top-picks-table-container{box-shadow:none!important}
     <div class="empty-state">No qualifying GG fixtures are available for today yet.</div>
   {% elif not prediction and variant == '7' %}
     <div class="empty-state">No qualifying Over 2.5 fixtures are available for today yet.</div>
+  {% elif not prediction and variant == '8' %}
+    <div class="empty-state">The 30+ Odds slip is published when enough priced tips for this date multiply to {{ high_odds_target }} or more. Try another date, or check again after the next odds refresh.</div>
   {% endif %}
   {% if prediction %}
     <div class="sticky-table-scroll">

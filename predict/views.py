@@ -59,6 +59,11 @@ from .utils import (
     fetch_matches_by_date,
     get_top_predictions as utils_get_top_predictions,
     get_top_predictions_for_variant,
+    HIGH_ODDS_MAX_LEGS,
+    HIGH_ODDS_TARGET,
+    PER_DATE_TOP_PICK_VARIANTS,
+    TOP_PICK_VARIANTS,
+    top_pick_generation_limit,
     get_or_train_model_bundle,
     market_edge,
     predict_match_outcome,
@@ -933,12 +938,12 @@ def top_picks_view(request):
     match_date_str = request.GET.get("match_date")
     show_past = request.GET.get("past") == "1"
     variant = request.GET.get("variant", "1")
-    variant = variant if variant in {"1", "2", "3", "4", "5", "6", "7"} else "1"
+    variant = variant if variant in TOP_PICK_VARIANTS else "1"
 
     today = timezone.localdate()
     # Sure 1/2, 12, GG and Over 2.5 are stored per match date and can be
     # browsed by date; Running Bet/Mshipi are accumulator batches.
-    per_date_variant = variant in {"1", "2", "5", "6", "7"}
+    per_date_variant = variant in PER_DATE_TOP_PICK_VARIANTS
 
     if match_date_str and per_date_variant:
         try:
@@ -989,7 +994,7 @@ def top_picks_view(request):
     )
 
     if not pick_keys and can_generate_top_picks:
-        generation_limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
+        generation_limit = top_pick_generation_limit(variant)
         predictions_by_date = get_top_predictions_for_variant(limit=generation_limit, variant=variant)
         if not per_date_variant:
             store_top_pick_for_date(predictions_by_date, variant=variant)
@@ -1043,6 +1048,8 @@ def top_picks_view(request):
         picks_qs = picks_qs[:20]
     elif variant in {"5", "6", "7"}:
         picks_qs = picks_qs[:12]
+    elif variant == "8":
+        picks_qs = picks_qs[:HIGH_ODDS_MAX_LEGS]
 
     picks = list(
         picks_qs.values(
@@ -1168,22 +1175,25 @@ def top_picks_view(request):
     paginator = Paginator(enriched_picks, 10)
     page_number = request.GET.get("page")
     paginated_picks = paginator.get_page(page_number)
-    visible_picks = list(paginated_picks.object_list)
-    priced_legs = [pick for pick in visible_picks if pick.get("odds")]
+    # The slip total multiplies every leg of the slip, not just this page;
+    # past tips span many dates, so there it covers the page shown.
+    slip_legs = list(paginated_picks.object_list) if show_past else enriched_picks
+    priced_legs = [pick for pick in slip_legs if pick.get("odds")]
     accumulator_summary = None
-    if visible_picks:
+    if slip_legs:
         combined_odds = 1.0
         for pick in priced_legs:
             combined_odds *= float(pick["odds"])
         accumulator_summary = {
-            "legs": len(visible_picks),
+            "legs": len(slip_legs),
             "priced_legs": len(priced_legs),
+            "unpriced_legs": len(slip_legs) - len(priced_legs),
             "combined_odds": round(combined_odds, 2) if priced_legs else None,
             "average_confidence": round(
-                sum(float(pick.get("confidence") or 0) for pick in visible_picks) / len(visible_picks),
+                sum(float(pick.get("confidence") or 0) for pick in slip_legs) / len(slip_legs),
                 1,
             ),
-            "fully_priced": len(priced_legs) == len(visible_picks),
+            "fully_priced": len(priced_legs) == len(slip_legs),
         }
 
     selected_code = request.GET.get("competition", "PL")
@@ -1198,9 +1208,10 @@ def top_picks_view(request):
         "prediction_count_for_date": prediction_count_for_date,
         "can_generate_top_picks": can_generate_top_picks,
         "variant": variant,
-        "header_label": {"3": "All Upcoming Dates", "4": "Mshipi", "5": "12 — Today", "6": "GG — Today", "7": "Over 2.5 — Today"}.get(variant, match_date.strftime("%B %d, %Y")),
+        "header_label": {"3": "All Upcoming Dates", "4": "Mshipi", "5": "12 — Today", "6": "GG — Today", "7": "Over 2.5 — Today", "8": f"30+ Odds — {match_date.strftime('%B %d, %Y')}"}.get(variant, match_date.strftime("%B %d, %Y")),
         "slip_batch": active_batch,
         "accumulator_summary": accumulator_summary,
+        "high_odds_target": int(HIGH_ODDS_TARGET),
         "slip_summary": build_top_pick_slip_summary(),
     })
 
@@ -1208,7 +1219,7 @@ def top_picks_view(request):
 @require_GET
 def won_slips_view(request):
     selected_variant = request.GET.get("variant")
-    selected_variant = selected_variant if selected_variant in {"1", "2", "3", "4", "5", "6", "7"} else ""
+    selected_variant = selected_variant if selected_variant in TOP_PICK_VARIANTS else ""
     won_slips = build_won_slip_groups(selected_variant or None)
 
     # Won Slips does not need the live standings sidebar. Avoid triggering a
@@ -1225,6 +1236,7 @@ def won_slips_view(request):
             ("5", "12"),
             ("6", "GG"),
             ("7", "Over 2.5"),
+            ("8", "30+ Odds"),
         ],
     })
 
@@ -1611,7 +1623,7 @@ def market_picks_view(request):
 def regenerate_top_picks(request):
     match_date_str = request.POST.get("match_date")
     variant = request.POST.get("variant", "1")
-    variant = variant if variant in {"1", "2", "3", "4", "5", "6", "7"} else "1"
+    variant = variant if variant in TOP_PICK_VARIANTS else "1"
 
     if match_date_str:
         try:
@@ -1633,7 +1645,7 @@ def regenerate_top_picks(request):
     if prediction_count == 0:
         return redirect(f"{reverse('top_picks')}?match_date={target_date}&variant={variant}")
 
-    generation_limit = 20 if variant == "4" else (12 if variant in {"5", "6", "7"} else 10)
+    generation_limit = top_pick_generation_limit(variant)
     predictions_by_date = get_top_predictions_for_variant(limit=generation_limit, variant=variant)
     if variant in {"3", "4"}:
         store_top_pick_for_date(predictions_by_date, variant=variant)
@@ -3495,9 +3507,9 @@ def actual_results_view(request):
 def export_top_picks(request, format):
     match_date_str = request.GET.get("match_date")
     variant = request.GET.get("variant", "1")
-    variant = variant if variant in {"1", "2", "3", "4", "5", "6", "7"} else "1"
+    variant = variant if variant in TOP_PICK_VARIANTS else "1"
 
-    if variant in {"3", "4", "5", "6", "7"} and not match_date_str:
+    if variant in {"3", "4", "5", "6", "7", "8"} and not match_date_str:
         match_date = timezone.localdate()
     else:
         try:

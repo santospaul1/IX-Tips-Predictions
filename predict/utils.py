@@ -3350,8 +3350,115 @@ def get_daily_market_predictions(market, limit=12, candidates_by_date=None):
     } for item in selected]}
 
 
+# Top Picks tabs. Running Bet (3) and Mshipi (4) are accumulator batches;
+# the rest are stored per match date.
+TOP_PICK_VARIANTS = ("1", "2", "3", "4", "5", "6", "7", "8")
+PER_DATE_TOP_PICK_VARIANTS = frozenset({"1", "2", "5", "6", "7", "8"})
+HIGH_ODDS_TARGET = 30.0
+HIGH_ODDS_MAX_LEGS = 15
+HIGH_ODDS_MIN_LEG_PRICE = 1.20
+
+
+def top_pick_generation_limit(variant):
+    variant = str(variant)
+    if variant == "4":
+        return 20
+    if variant == "8":
+        return HIGH_ODDS_MAX_LEGS
+    if variant in {"5", "6", "7"}:
+        return 12
+    return 10
+
+
+_HIGH_ODDS_LOCKED_STATUSES = {
+    "IN_PLAY", "PAUSED", "LIVE", "HALFTIME", "EXTRA_TIME", "PENALTY_SHOOTOUT", "FINISHED", "AWARDED",
+}
+
+
+def _high_odds_slip_locked(match_date):
+    """A published 30+ slip stays as it is once any of its matches starts."""
+    published = list(
+        TopPick.objects.filter(variant="8", match_date=match_date)
+        .values_list("home_team", "away_team", "actual_tip")
+    )
+    if not published:
+        return False
+    if any(actual_tip is not None for _home, _away, actual_tip in published):
+        return True
+    now = timezone.now()
+    pairs = {(home, away) for home, away, _tip in published}
+    for row in MatchPrediction.objects.filter(match_date=match_date).only(
+        "home_team", "away_team", "status", "kickoff_at",
+    ):
+        if (row.home_team, row.away_team) not in pairs:
+            continue
+        if str(row.status or "").upper() in _HIGH_ODDS_LOCKED_STATUSES:
+            return True
+        if row.kickoff_at and row.kickoff_at <= now:
+            return True
+    return False
+
+
+def get_high_odds_predictions(
+    target=HIGH_ODDS_TARGET, max_legs=HIGH_ODDS_MAX_LEGS,
+    min_leg_price=HIGH_ODDS_MIN_LEG_PRICE, candidates_by_date=None,
+):
+    """One slip per date whose bookmaker prices multiply to at least target.
+
+    Only tips with a stored price qualify, so the total is a real one. The
+    most confident tips go in first, one per match, until the product passes
+    the target; a date that cannot reach it within max_legs gets no slip.
+    """
+    if candidates_by_date is None:
+        candidates_by_date = _collect_top_pick_candidates(rank_limit=8)
+
+    picks_by_date = {}
+    for date_str, day_candidates in candidates_by_date.items():
+        try:
+            if _high_odds_slip_locked(date.fromisoformat(date_str)):
+                continue
+        except ValueError:
+            continue
+        priced = []
+        for candidate in day_candidates:
+            try:
+                price = float(candidate.get("odds") or 0)
+            except (TypeError, ValueError):
+                continue
+            if price < min_leg_price:
+                continue
+            confidence = float(candidate.get("confidence_value") or candidate.get("confidence") or 0)
+            priced.append({**candidate, "odds": price, "confidence_value": confidence})
+        priced.sort(key=lambda item: (item["confidence_value"], -item.get("rank_index", 0)), reverse=True)
+
+        selected, seen, total = [], set(), 1.0
+        for item in priced:
+            key = (item["home_team"], item["away_team"])
+            if key in seen:
+                continue
+            selected.append(item)
+            seen.add(key)
+            total *= item["odds"]
+            if total >= target or len(selected) >= max_legs:
+                break
+        if total < target:
+            logger.info("30+ Odds slip not built for %s: %.2f from %s priced legs", date_str, total, len(selected))
+            continue
+        picks_by_date[date_str] = [
+            {
+                "home_team": item["home_team"], "away_team": item["away_team"],
+                "tip": item["tip"], "confidence": f"{item['confidence_value']:.0f}",
+                "match_date": date_str, "odds": item["odds"],
+            }
+            for item in selected
+        ]
+    return picks_by_date
+
+
 def get_top_predictions_for_variant(limit=10, variant="1", candidates_by_date=None):
     variant = str(variant)
+    if variant == "8":
+        return get_high_odds_predictions(candidates_by_date=candidates_by_date)
     if variant == "3":
         return get_running_bet_predictions(limit=limit, candidates_by_date=candidates_by_date)
     if variant == "4":
@@ -3561,7 +3668,7 @@ def update_actuals_for_top_picks(picks_qs, today=None):
             batch.save(update_fields=["status", "closed_at"])
     if updated:
         cache.delete("top_pick_slip_summary_v1")
-        cache.delete_many([f"won_slips:groups:v3:{key}" for key in ("all", "1", "2", "3", "4", "5", "6", "7")])
+        cache.delete_many([f"won_slips:groups:v3:{key}" for key in ("all", *TOP_PICK_VARIANTS)])
     return updated
 
 

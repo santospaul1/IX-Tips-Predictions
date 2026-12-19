@@ -76,6 +76,7 @@ class TopPick(models.Model):
         ("5", "12"),
         ("6", "GG"),
         ("7", "Over 2.5"),
+        ("8", "30+ Odds"),
     )
 
     match_date = models.DateField(db_index=True)
@@ -98,7 +99,7 @@ class TopPick(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["match_date", "home_team", "away_team", "variant"],
-                condition=models.Q(variant__in=["1", "2", "5", "6", "7"]),
+                condition=models.Q(variant__in=["1", "2", "5", "6", "7", "8"]),
                 name="unique_regular_top_pick_fixture_variant",
             ),
             models.UniqueConstraint(
