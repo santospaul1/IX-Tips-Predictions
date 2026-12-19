@@ -12,7 +12,7 @@ from rest_framework import status
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .constants import COMPETITIONS, country_flag_url, get_football_team_logo_url
-from .models import MatchPrediction, TopPick, ComboSlip
+from .models import MatchOdds, MatchPrediction, TopPick, ComboSlip, SlipBatch
 from .views import (
     build_correct_score_rows,
     build_anytime_scorer_rows,
@@ -25,6 +25,8 @@ from .views import (
 )
 from .team_names import canonical_team_key
 from .utils import (
+    TOP_PICK_VARIANTS,
+    _market_odds_value,
     dedupe_fixture_rows,
     scoreline_predictions,
     get_team_recent_form,
@@ -80,6 +82,48 @@ def _team_logo(team_name, competition_code, metadata=None):
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
+
+def _predictions_by_fixture(match_dates):
+    """Stored predictions keyed by (date, home key, away key), across aliases."""
+    lookup = {}
+    for mp in MatchPrediction.objects.filter(match_date__in=set(match_dates)).select_related("odds").order_by("pk"):
+        lookup.setdefault(
+            (mp.match_date, canonical_team_key(mp.home_team), canonical_team_key(mp.away_team)), mp,
+        )
+    return lookup
+
+
+def _pick_prediction(lookup, pick):
+    return lookup.get(
+        (pick.match_date, canonical_team_key(pick.home_team), canonical_team_key(pick.away_team))
+    )
+
+
+def _pick_odds(pick, prediction):
+    """The pick's stored price, else the match's price for that market."""
+    if pick.odds:
+        return pick.odds
+    if prediction is None:
+        return None
+    try:
+        odds_obj = prediction.odds
+    except MatchOdds.DoesNotExist:
+        return None
+    return _market_odds_value(odds_obj, pick.tip)
+
+
+def _slip_odds_stats(prices):
+    """Multiply every priced leg, as the Top Picks page does."""
+    priced = [float(price) for price in prices if price]
+    combined = 1.0
+    for price in priced:
+        combined *= price
+    return {
+        "combined_odds": round(combined, 2) if priced else None,
+        "priced": len(priced),
+        "unpriced": len(prices) - len(priced),
+    }
+
 
 def _prediction_to_dict(p, team_meta_cache=None, form_cache=None, kickoff_cache=None):
     """Serialize a MatchPrediction. Pass pre-fetched dicts to avoid N cache reads."""
@@ -229,7 +273,7 @@ def api_competition_teams(request):
 def api_predictions_v1(request):
     """
     GET /api/v1/predictions/
-    Params: date (YYYY-MM-DD), competition (code), page, page_size
+    Params: date (YYYY-MM-DD), competition (code), page, page_size (max 100)
     """
     selected_date, error = _date_param(request)
     if error:
@@ -237,7 +281,7 @@ def api_predictions_v1(request):
     date_str = selected_date.isoformat()
     competition = request.GET.get("competition")
     page = _int_param(request, "page", 1, 1, 10_000)
-    page_size = _int_param(request, "page_size", 20, 5, 50)
+    page_size = _int_param(request, "page_size", 20, 5, 100)
 
     qs = (MatchPrediction.objects
           .filter(match_date=date_str)
@@ -287,31 +331,37 @@ def api_predictions_v1(request):
 def api_top_picks_v1(request):
     """
     GET /api/v1/top-picks/
-    Params: date (YYYY-MM-DD), variant (1-4)
+    Params: date (YYYY-MM-DD), variant (1-8)
+
+    Running Bet (3) and Mshipi (4) are one slip spanning several dates, so
+    they return the current slip whatever the date, as the website does.
     """
     selected_date, error = _date_param(request)
     if error:
         return error
     date_str = selected_date.isoformat()
     variant = request.GET.get("variant", "1")
+    variant = variant if variant in TOP_PICK_VARIANTS else "1"
 
-    picks_qs = TopPick.objects.filter(match_date=selected_date, variant=variant).order_by("-confidence")
+    slip = None
+    if variant in {"3", "4"}:
+        slip = SlipBatch.objects.filter(variant=variant, status="ACTIVE").order_by("-created_at").first()
+        picks_qs = (
+            TopPick.objects.filter(slip_batch=slip).order_by("-confidence", "match_date")
+            if slip else TopPick.objects.none()
+        )
+    else:
+        picks_qs = TopPick.objects.filter(match_date=selected_date, variant=variant).order_by("-confidence")
     picks = list(picks_qs)
 
     # TopPick stores no competition: take it, and the final score, from the
     # stored prediction for the same fixture (matched across name aliases).
-    predictions_by_fixture = {}
-    for mp in MatchPrediction.objects.filter(match_date=selected_date).order_by("pk"):
-        predictions_by_fixture.setdefault(
-            (canonical_team_key(mp.home_team), canonical_team_key(mp.away_team)), mp,
-        )
+    predictions_by_fixture = _predictions_by_fixture(p.match_date for p in picks)
 
     team_meta = {}
     data = []
     for p in picks:
-        prediction = predictions_by_fixture.get(
-            (canonical_team_key(p.home_team), canonical_team_key(p.away_team))
-        )
+        prediction = _pick_prediction(predictions_by_fixture, p)
         competition_code = prediction.competition if prediction else None
         for name in (p.home_team, p.away_team):
             if (name, competition_code) not in team_meta:
@@ -334,7 +384,7 @@ def api_top_picks_v1(request):
             "away_logo": _team_logo(p.away_team, competition_code, meta_away),
             "tip": p.tip,
             "confidence": p.confidence,
-            "odds": p.odds,
+            "odds": _pick_odds(p, prediction),
             "is_correct": p.is_correct,
             "actual_tip": p.actual_tip,
             "actual_score": actual_score,
@@ -350,12 +400,16 @@ def api_top_picks_v1(request):
     return Response({
         "date": date_str,
         "variant": variant,
+        "variant_label": dict(TopPick.VARIANT_CHOICES).get(variant, variant),
+        "spans_dates": variant in {"3", "4"},
+        "slip_id": slip.pk if slip else None,
         "picks": data,
         "stats": {
             "total": total,
             "settled": len(settled),
             "won": len(won),
             "accuracy": round(len(won) / len(settled) * 100, 1) if settled else None,
+            **_slip_odds_stats([d["odds"] for d in data]),
         },
     })
 
@@ -496,7 +550,7 @@ def api_combo_slips(request):
 def api_won_slips(request):
     """
     GET /api/v1/won-slips/
-    Params: date (YYYY-MM-DD), variant (1-4)
+    Params: date (YYYY-MM-DD), variant (1-8)
     """
     selected_date, error = _date_param(request)
     if error:
@@ -507,17 +561,22 @@ def api_won_slips(request):
     qs = TopPick.objects.filter(match_date=date_str, is_correct=True).order_by("-confidence")
     if variant:
         qs = qs.filter(variant=variant)
+    picks = list(qs)
+    predictions_by_fixture = _predictions_by_fixture(p.match_date for p in picks)
 
     data = []
-    for p in qs:
-        meta_home = get_team_metadata(p.home_team)
-        meta_away = get_team_metadata(p.away_team)
+    for p in picks:
+        prediction = _pick_prediction(predictions_by_fixture, p)
+        competition_code = prediction.competition if prediction else None
+        meta_home = get_team_metadata(p.home_team, competition_code) or {}
+        meta_away = get_team_metadata(p.away_team, competition_code) or {}
         data.append({
             "match_date": str(p.match_date),
             "home_team": normalize_display_team_name(meta_home.get("shortName"), fallback=p.home_team),
             "away_team": normalize_display_team_name(meta_away.get("shortName"), fallback=p.away_team),
-            "home_logo": _team_logo(p.home_team, p.competition, meta_home),
-            "away_logo": _team_logo(p.away_team, p.competition, meta_away),
+            "home_logo": _team_logo(p.home_team, competition_code, meta_home),
+            "away_logo": _team_logo(p.away_team, competition_code, meta_away),
+            "competition_code": competition_code,
             "tip": p.tip,
             "actual_tip": p.actual_tip,
             "confidence": p.confidence,
