@@ -1,0 +1,36 @@
+name: Diagnose a page error
+
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: 'Site path to render, e.g. /top-picks/?variant=4'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Render the page and print any traceback
+    if: github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - name: Render page inside the app container
+        shell: bash
+        env:
+          PAGE_PATH: ${{ inputs.path }}
+        run: |
+          set -Eeuo pipefail
+          if [[ ! "$PAGE_PATH" =~ ^/[A-Za-z0-9/_.?=\&%+-]*$ ]]; then
+            echo "Refusing path: use a site path such as /top-picks/?variant=4"
+            exit 1
+          fi
+          PROJECT_DIR="/opt/ix_tips"
+          COMPOSE=(docker compose --project-name ix_tips --project-directory "$PROJECT_DIR" -f "$PROJECT_DIR/docker-compose.yml")
+          if [[ -f "$PROJECT_DIR/docker-compose.override.yml" ]]; then
+            COMPOSE+=(-f "$PROJECT_DIR/docker-compose.override.yml")
+          fi
+          "${COMPOSE[@]}" exec -T app python manage.py render_page "$PAGE_PATH"
